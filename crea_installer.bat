@@ -11,7 +11,7 @@ echo.
 echo  [2/3] Creo il programma...
 python -m PyInstaller --noconfirm --onedir --windowed --name DeviceDesk --icon devicedesk.ico ^
   --add-data "devicedesk.ico;." --collect-data customtkinter --collect-all pillow_heif ^
-  --collect-all pymobiledevice3 DeviceDesk.py || goto errore
+  --collect-all pymobiledevice3 --hidden-import pystray._win32 DeviceDesk.py || goto errore
 
 echo.
 echo  [3/3] Creo l'installer...
@@ -26,7 +26,7 @@ if not exist %ISCC% (
 %ISCC% installer\DeviceDesk.iss || goto errore
 
 echo.
-echo  FATTO: l'installer e' in  dist\DeviceDesk_Setup_1.0.exe
+echo  FATTO: l'installer e' in  dist\DeviceDesk_Setup_*.exe
 explorer dist
 pause
 exit /b 0

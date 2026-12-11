@@ -1,0 +1,45 @@
+# Prove automatiche su un PC Windows vero, per i rami di sviluppo (non pubblica niente).
+# - prove delle funzioni che dipendono da Windows (sensori, dischi, driver, volti, FFmpeg...)
+# - giro di tutte le pagine dell'app con uno screenshot per pagina, in tema scuro e chiaro
+name: Prove DeviceDesk
+on:
+  push:
+    branches-ignore: ["main"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requisiti.txt scikit-image
+      - name: Prove delle funzioni
+        id: prove
+        continue-on-error: true
+        run: python prove/prove_windows.py risultati
+      - name: Giro delle pagine con screenshot
+        id: giro
+        continue-on-error: true
+        shell: pwsh
+        env:
+          DEVICEDESK_FOTO: ${{ github.workspace }}\risultati\schermate
+          PYTHONFAULTHANDLER: "1"
+        run: |
+          $p = Start-Process python -ArgumentList "DeviceDesk.py" -PassThru -RedirectStandardError risultati\stderr.txt -RedirectStandardOutput risultati\stdout.txt
+          if (-not $p.WaitForExit(600000)) { $p.Kill(); "TIMEOUT" | Out-File risultati\timeout.txt }
+          "codice uscita: $($p.ExitCode)"
+          Copy-Item "$env:LOCALAPPDATA\DeviceDesk\devicedesk.log" risultati\ -ErrorAction SilentlyContinue
+          Get-Content risultati\stderr.txt -ErrorAction SilentlyContinue
+          Get-Content risultati\schermate\errori.txt -ErrorAction SilentlyContinue
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: risultati-prove
+          path: risultati
+      - name: Esito
+        if: steps.prove.outcome != 'success' || steps.giro.outcome != 'success'
+        run: exit 1

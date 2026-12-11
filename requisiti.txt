@@ -1,4 +1,8 @@
 customtkinter>=5.2
 pillow>=10.0
 pillow-heif>=0.18
+psutil>=5.9
+pystray>=0.19
+numpy>=1.26
+opencv-python-headless>=4.9
 pyinstaller>=6.10

@@ -1,7 +1,9 @@
 """DeviceDesk - diagnostica dei telefoni, importazione e riordino di foto e video."""
 
+import datetime
 import logging
 import os
+import sys
 import threading
 import webbrowser
 from tkinter import filedialog, messagebox
@@ -9,31 +11,28 @@ from tkinter import filedialog, messagebox
 import customtkinter as ctk
 from PIL import Image, ImageOps
 
-from core import aggiornamenti, android, debloat, diagnosi, gaming, ios, organizer, revisione, sincronizza, soggetti, windows_diag
+from core import (aggiornamenti, android, debloat, diagnosi, gaming, impostazioni, ios, organizer, revisione, sfondo,
+                  sincronizza, soggetti, strumenti, windows_diag)
 
 from core.versione import VERSIONE
+from ui import tema
+from ui.finestra import BarraTitolo, colora_cornice, integra
+from ui.impostazioni import PaginaImpostazioni
+from ui.miniature import Miniature
+from ui.pagine_foto import PaginaCerca, PaginaConverti
+from ui.pagine_pc import PaginaRiepilogo, VistaAvvio, VistaDischi, VistaDriver, VistaSpazio, VistaTemperature
+from ui.pagine_telefono import VistaBackup, VistaPulizia
+from ui.tema import (ACC, ACC_H, BAD, BG, CARD, CARD2, CARD_SEL, DIM, LINE, LINE2, PRIM, PRIM_H, SIDEBAR, TXT, WARN,
+                     Anello, bottone, card, campo, casella, etichetta, font, intestazione, menu, pillola, riga_esito,
+                     schede, sezione, vuoto)
 
 APP = "DeviceDesk"
 DATI = android.cartella_dati()
 logging.basicConfig(filename=os.path.join(DATI, "devicedesk.log"), level=logging.INFO,
                     format="%(asctime)s %(levelname)s %(message)s", encoding="utf-8")
 
-BG, SIDEBAR, CARD, CARD2, LINE = "#0d0f14", "#12151c", "#181c25", "#1f2430", "#2a303c"
-CARD_SEL = "#1d2b26"
-TXT, DIM, ACC, ACC_H, WARN, BAD = "#eef0f5", "#8a91a2", "#3ddc97", "#2fbf81", "#ffb347", "#ff6b6b"
 COL_ESITO = {diagnosi.OK: ACC, diagnosi.ATTENZIONE: WARN, diagnosi.PROBLEMA: BAD}
 OK, ATTENZIONE, PROBLEMA = diagnosi.OK, diagnosi.ATTENZIONE, diagnosi.PROBLEMA
-ctk.set_appearance_mode("dark")
-
-
-def font(size=13, bold=False):
-    return ctk.CTkFont(family="Segoe UI", size=size, weight="bold" if bold else "normal")
-
-
-def bottone(master, testo, cmd, primario=True, **kw):
-    return ctk.CTkButton(master, text=testo, command=cmd, height=38, corner_radius=10,
-                         fg_color=ACC if primario else LINE, hover_color=ACC_H if primario else "#363d4b",
-                         text_color=BG if primario else TXT, font=font(13, primario), **kw)
 
 
 def svuota(w):
@@ -51,36 +50,79 @@ class PaginaTelefoni(ctk.CTkFrame):
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(1, weight=1)
 
-        testa = ctk.CTkFrame(self, fg_color="transparent")
+        testa = intestazione(self, "Telefoni", "Diagnostica, backup, pulizia e schermo sul PC per Android e iPhone.", "📱")
         testa.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 14))
-        ctk.CTkLabel(testa, text="Telefoni", font=font(24, True), text_color=TXT).pack(side="left")
-        bottone(testa, "⟳  Cerca telefoni", self.cerca, width=160).pack(side="right")
+        bottone(testa.azioni, "⟳  Cerca telefoni", self.cerca, width=160).pack(side="right")
 
         # colonna sinistra: dispositivi + azioni
-        sx = ctk.CTkFrame(self, width=300, fg_color=CARD, corner_radius=16)
+        sx = card(self, width=290, corner_radius=16)
         sx.grid(row=1, column=0, sticky="nsw", padx=(0, 16))
         sx.grid_propagate(False)
-        ctk.CTkLabel(sx, text="COLLEGATI", font=font(11, True), text_color=DIM).pack(anchor="w", padx=16, pady=(16, 6))
+        sezione(sx, "Collegati").pack(anchor="w", padx=16, pady=(16, 6))
         self.lista = ctk.CTkFrame(sx, fg_color="transparent")
         self.lista.pack(fill="x", padx=10)
         self.azioni = ctk.CTkFrame(sx, fg_color="transparent")
-        self.azioni.pack(side="bottom", fill="x", padx=14, pady=14)
-        self.b_diag = bottone(self.azioni, "🩺  Diagnostica", self.diagnostica, state="disabled")
-        self.b_diag.pack(fill="x", pady=3)
-        self.b_imp = bottone(self.azioni, "⬇  Importa foto e video", self.importa, primario=False, state="disabled")
-        self.b_imp.pack(fill="x", pady=3)
-        self.b_rep = bottone(self.azioni, "📄  Salva report", self.salva_report, primario=False, state="disabled")
-        self.b_rep.pack(fill="x", pady=3)
+        self.azioni.pack(side="bottom", fill="x", padx=12, pady=12)
+        sezione(self.azioni, "Cosa vuoi fare").pack(anchor="w", padx=4, pady=(0, 4))
+        self.b_diag = bottone(self.azioni, "🩺  Diagnostica", self.diagnostica, state="disabled", anchor="w")
+        self.b_diag.pack(fill="x", pady=2)
+        self.b_bak = bottone(self.azioni, "🗄  Backup sul PC", lambda: self.vista("backup"), primario=False,
+                             state="disabled", anchor="w")
+        self.b_bak.pack(fill="x", pady=2)
+        self.b_pul = bottone(self.azioni, "🧹  Libera memoria", lambda: self.vista("pulizia"), primario=False,
+                             state="disabled", anchor="w")
+        self.b_pul.pack(fill="x", pady=2)
+        self.b_scr = bottone(self.azioni, "🖥  Schermo sul PC", self.schermo, primario=False, state="disabled", anchor="w")
+        self.b_scr.pack(fill="x", pady=2)
+        self.b_imp = bottone(self.azioni, "⬇  Importa foto e video", self.importa, primario=False, state="disabled",
+                             anchor="w")
+        self.b_imp.pack(fill="x", pady=2)
+        self.b_rep = bottone(self.azioni, "📄  Salva report", self.salva_report, primario=False, state="disabled", anchor="w")
+        self.b_rep.pack(fill="x", pady=2)
 
-        # colonna destra: risultati
-        self.dx = ctk.CTkScrollableFrame(self, fg_color="transparent", scrollbar_button_color=LINE)
-        self.dx.grid(row=1, column=1, sticky="nsew")
+        # colonna destra: risultati (diagnosi/guida, backup, pulizia)
+        self.destra = ctk.CTkFrame(self, fg_color="transparent")
+        self.destra.grid(row=1, column=1, sticky="nsew")
+        self.destra.grid_columnconfigure(0, weight=1)
+        self.destra.grid_rowconfigure(0, weight=1)
+        self.dx = ctk.CTkScrollableFrame(self.destra, fg_color="transparent", scrollbar_button_color=LINE2)
         self.dx.grid_columnconfigure(0, weight=1)
+        self.viste = {"diagnosi": self.dx}
+        self.vista("diagnosi")
         self.guida()
+
+    def vista(self, nome):
+        if nome not in self.viste:
+            self.viste[nome] = {"backup": VistaBackup, "pulizia": VistaPulizia}[nome](self.destra, self)
+        for v in self.viste.values():
+            v.grid_forget()
+        self.viste[nome].grid(row=0, column=0, sticky="nsew")
+        if hasattr(self.viste[nome], "mostra"):
+            self.viste[nome].mostra()
+
+    def schermo(self):
+        d = self.dispositivo
+        if not d or d["tipo"] != "android":
+            return messagebox.showinfo(APP, "Lo schermo sul PC funziona con i telefoni Android (via cavo o Wi-Fi).\n"
+                                            "Per l'iPhone usa «Duplica schermo» verso un PC con AirPlay.")
+        self.b_scr.configure(state="disabled", text="Avvio…")
+
+        def lavora():
+            try:
+                strumenti.avvia_scrcpy(d["seriale"], d["modello"] or "Telefono", self.app.stato)
+                self.app.stato("Schermo del telefono aperto: usa mouse e tastiera per comandarlo. "
+                               "Chiudi la sua finestra per smettere.")
+            except Exception as exc:
+                logging.exception("scrcpy")
+                self.app.stato(f"Non riesco ad aprire lo schermo: {exc}")
+            finally:
+                self.after(0, lambda: self.b_scr.configure(state="normal", text="🖥  Schermo sul PC"))
+        threading.Thread(target=lavora, daemon=True).start()
 
     # ---------------------------------------------------------------- guida
     def guida(self):
         svuota(self.dx)
+        vuoto(self.dx, "📱", "Collega un telefono", "Poi premi «Cerca telefoni». Se non compare, segui questi passi.").pack(pady=(10, 16))
         for titolo, righe in (
             ("Android (Samsung e altri)", [
                 "1. Impostazioni › Info sul telefono › Informazioni software",
@@ -91,7 +133,7 @@ class PaginaTelefoni(ctk.CTkFrame):
                 "1. Installa l'app «Apple Devices» dal Microsoft Store (oppure iTunes)",
                 "2. Collega l'iPhone, sbloccalo e tocca «Autorizza»",
                 "3. Premi «Cerca telefoni»"])):
-            box = ctk.CTkFrame(self.dx, fg_color=CARD, corner_radius=16)
+            box = card(self.dx, corner_radius=16)
             box.pack(fill="x", pady=6)
             ctk.CTkLabel(box, text=titolo, font=font(16, True), text_color=TXT).pack(anchor="w", padx=18, pady=(16, 6))
             for r in righe:
@@ -128,7 +170,7 @@ class PaginaTelefoni(ctk.CTkFrame):
     def _mostra_dispositivi(self, trovati, note):
         svuota(self.lista)
         self.dispositivo = None
-        for b in (self.b_diag, self.b_imp):
+        for b in (self.b_diag, self.b_imp, self.b_bak, self.b_pul, self.b_scr):
             b.configure(state="disabled")
         if not trovati:
             ctk.CTkLabel(self.lista, text="Nessun telefono trovato.\nSegui la guida a destra.",
@@ -140,7 +182,7 @@ class PaginaTelefoni(ctk.CTkFrame):
             sotto = {"device": "pronto", "unauthorized": "accetta il debug USB sul telefono",
                      "offline": "non risponde"}.get(d["stato"], d["stato"])
             s = ctk.CTkButton(self.lista, text=f"{icona}  {nome}\n      {sotto}", anchor="w", height=56,
-                              corner_radius=12, fg_color=CARD2, hover_color=LINE, text_color=TXT,
+                              corner_radius=12, fg_color=CARD2, hover_color=LINE, text_color=TXT, border_color=PRIM,
                               font=font(13), command=lambda d=d: self.scegli(d))
             s.pack(fill="x", pady=4)
             s.dati = d
@@ -152,11 +194,16 @@ class PaginaTelefoni(ctk.CTkFrame):
     def scegli(self, d):
         self.dispositivo = d
         for s in self._schede:
-            s.configure(fg_color=CARD_SEL if s.dati is d else CARD2,
-                        border_width=1 if s.dati is d else 0, border_color=ACC)
+            s.configure(fg_color=CARD_SEL if s.dati is d else CARD2, border_width=2 if s.dati is d else 0)
         pronto = d["stato"] == "device"
-        for b in (self.b_diag, self.b_imp):
+        for b in (self.b_diag, self.b_imp, self.b_bak, self.b_pul, self.b_scr):
             b.configure(state="normal" if pronto else "disabled")
+        if d["tipo"] == "ios":
+            self.b_pul.configure(state="disabled")
+            self.b_scr.configure(state="disabled")
+        for nome, v in self.viste.items():
+            if nome != "diagnosi" and v.winfo_ismapped() and hasattr(v, "mostra"):
+                v.mostra()
         if not pronto:
             self.app.stato("Sblocca il telefono e accetta la richiesta, poi premi «Cerca telefoni».")
 
@@ -166,7 +213,9 @@ class PaginaTelefoni(ctk.CTkFrame):
         if not d:
             return
         self.b_diag.configure(state="disabled", text="Analizzo…")
+        self.vista("diagnosi")
         svuota(self.dx)
+        vuoto(self.dx, "🩺", "Analizzo il telefono…", "Batteria, memoria, temperature e app: pochi secondi.").pack(pady=60)
 
         def lavora():
             try:
@@ -188,13 +237,9 @@ class PaginaTelefoni(ctk.CTkFrame):
         voto, controlli = diagnosi.valuta(d)
         vc = ACC if voto >= 75 else WARN if voto >= 50 else BAD
 
-        testa = ctk.CTkFrame(self.dx, fg_color=CARD, corner_radius=16)
+        testa = card(self.dx, corner_radius=16)
         testa.pack(fill="x", pady=(0, 8))
-        badge = ctk.CTkFrame(testa, width=96, height=96, corner_radius=22, fg_color=BG, border_width=3, border_color=vc)
-        badge.pack(side="left", padx=18, pady=18)
-        badge.pack_propagate(False)
-        ctk.CTkLabel(badge, text=str(voto), font=font(34, True), text_color=vc).place(relx=.5, rely=.42, anchor="center")
-        ctk.CTkLabel(badge, text="su 100", font=font(10), text_color=DIM).place(relx=.5, rely=.8, anchor="center")
+        Anello(testa, voto).pack(side="left", padx=18, pady=16)
         info = ctk.CTkFrame(testa, fg_color="transparent")
         info.pack(side="left", fill="x", expand=True)
         ctk.CTkLabel(info, text=f"{d['marca']} {d['modello']}", font=font(22, True), text_color=TXT).pack(anchor="w")
@@ -212,17 +257,17 @@ class PaginaTelefoni(ctk.CTkFrame):
                   ("🔁 Cicli", str(b["cicli"]) if b.get("cicli") is not None else "–")]
         for i, (t, v) in enumerate(valori):
             riquadri.grid_columnconfigure(i, weight=1)
-            f = ctk.CTkFrame(riquadri, fg_color=CARD, corner_radius=14)
+            f = card(riquadri, corner_radius=14)
             f.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else 6, 0))
             ctk.CTkLabel(f, text=t, font=font(12), text_color=DIM).pack(anchor="w", padx=14, pady=(12, 0))
             ctk.CTkLabel(f, text=v, font=font(20, True), text_color=TXT).pack(anchor="w", padx=14, pady=(0, 12))
 
         if sp:
-            f = ctk.CTkFrame(self.dx, fg_color=CARD, corner_radius=14)
+            f = card(self.dx, corner_radius=14)
             f.pack(fill="x", pady=8)
             ctk.CTkLabel(f, text=f"Memoria: {diagnosi.gb(sp[1])} usati su {diagnosi.gb(sp[0])}",
                          font=font(13, True), text_color=TXT).pack(anchor="w", padx=14, pady=(12, 6))
-            barra = ctk.CTkProgressBar(f, height=10, progress_color=WARN if sp[2] / sp[0] < .2 else ACC, fg_color=BG)
+            barra = ctk.CTkProgressBar(f, height=10, progress_color=WARN if sp[2] / sp[0] < .2 else ACC, fg_color=CARD2)
             barra.pack(fill="x", padx=14, pady=(0, 10))
             barra.set(sp[1] / sp[0])
             cat = d.get("spazio_categorie") or {}
@@ -233,7 +278,7 @@ class PaginaTelefoni(ctk.CTkFrame):
 
         ctk.CTkLabel(self.dx, text="CONTROLLI", font=font(11, True), text_color=DIM).pack(anchor="w", pady=(10, 4))
         for titolo, valore, esito, cons in controlli:
-            f = ctk.CTkFrame(self.dx, fg_color=CARD, corner_radius=12)
+            f = card(self.dx, corner_radius=12)
             f.pack(fill="x", pady=3)
             ctk.CTkLabel(f, text="●", text_color=COL_ESITO[esito], font=font(18)).pack(side="left", padx=(14, 8))
             t = ctk.CTkFrame(f, fg_color="transparent")
@@ -245,7 +290,7 @@ class PaginaTelefoni(ctk.CTkFrame):
         app = d.get("app_pesanti") or []
         if app:
             ctk.CTkLabel(self.dx, text="APP PIÙ PESANTI", font=font(11, True), text_color=DIM).pack(anchor="w", pady=(14, 4))
-            f = ctk.CTkFrame(self.dx, fg_color=CARD, corner_radius=12)
+            f = card(self.dx, corner_radius=12)
             f.pack(fill="x")
             for a in app[:8]:
                 r = ctk.CTkFrame(f, fg_color="transparent")
@@ -305,16 +350,15 @@ class PaginaOttimizza(ctk.CTkFrame):
         self.voci = []
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(3, weight=1)
-        ctk.CTkLabel(self, text="Ottimizza Android", font=font(24, True), text_color=TXT).grid(row=0, column=0, sticky="w")
-        ctk.CTkLabel(self, text="Toglie le app preinstallate inutili senza root. È reversibile: «Ripristina» le rimette.",
-                     font=font(13), text_color=DIM).grid(row=1, column=0, sticky="w", pady=(0, 12))
+        intestazione(self, "Ottimizza Android", "Toglie le app preinstallate inutili senza root. È reversibile: "
+                     "«Ripristina» le rimette.", "🧹").grid(row=0, column=0, rowspan=2, sticky="ew", pady=(0, 14))
         az = ctk.CTkFrame(self, fg_color="transparent")
         az.grid(row=2, column=0, sticky="ew", pady=(0, 10))
         bottone(az, "⟳  Carica app del telefono", self.carica, width=210).pack(side="left")
         self.b_togli = bottone(az, "Togli selezionate", self.togli, width=170, state="disabled")
         self.b_togli.pack(side="left", padx=8)
         bottone(az, "↶  Ripristina tutto", self.ripristina, primario=False, width=170).pack(side="right")
-        self.lista = ctk.CTkScrollableFrame(self, fg_color="transparent", scrollbar_button_color=LINE)
+        self.lista = ctk.CTkScrollableFrame(self, fg_color="transparent", scrollbar_button_color=LINE2)
         self.lista.grid(row=3, column=0, sticky="nsew")
         self.lista.grid_columnconfigure(0, weight=1)
         ctk.CTkLabel(self.lista, text="Collega il telefono Android (con Debug USB), selezionalo nella pagina "
@@ -359,11 +403,11 @@ class PaginaOttimizza(ctk.CTkFrame):
                          ).grid(row=riga, column=0, sticky="w", pady=(12, 4))
             riga += 1
             for x in elementi:
-                f = ctk.CTkFrame(self.lista, fg_color=CARD, corner_radius=12)
+                f = card(self.lista, corner_radius=12)
                 f.grid(row=riga, column=0, sticky="ew", pady=3)
                 var = ctk.BooleanVar(value=gruppo == debloat.CONSIGLIATA)
-                ctk.CTkCheckBox(f, text="", variable=var, width=24, fg_color=ACC, hover_color=ACC_H,
-                                checkmark_color=BG, border_color=LINE).pack(side="left", padx=(14, 6), pady=12)
+                ctk.CTkCheckBox(f, text="", variable=var, width=24, fg_color=PRIM, hover_color=PRIM_H,
+                                checkmark_color="#ffffff", border_color=LINE2).pack(side="left", padx=(14, 6), pady=12)
                 t = ctk.CTkFrame(f, fg_color="transparent")
                 t.pack(side="left", fill="x", expand=True)
                 ctk.CTkLabel(t, text=x["nome"], font=font(13, True), text_color=TXT, anchor="w").pack(anchor="w")
@@ -376,7 +420,7 @@ class PaginaOttimizza(ctk.CTkFrame):
                          ).grid(row=riga, column=0, sticky="w", pady=(12, 4))
             riga += 1
             for x in tolte:
-                f = ctk.CTkFrame(self.lista, fg_color=CARD, corner_radius=12)
+                f = card(self.lista, corner_radius=12)
                 f.grid(row=riga, column=0, sticky="ew", pady=3)
                 ctk.CTkLabel(f, text=f"✓  {x['nome']}", font=font(13), text_color=DIM).pack(side="left", padx=14, pady=10)
                 bottone(f, "Ripristina", lambda p=x["pkg"]: self.ripristina([p]), primario=False,
@@ -416,34 +460,6 @@ class PaginaOttimizza(ctk.CTkFrame):
 
 
 # =========================================================================== pagina foto (analizza, controlla, conferma)
-class Miniature:
-    """Crea le anteprime in background e le tiene in memoria."""
-
-    def __init__(self, root):
-        self.root, self.cache = root, {}
-
-    def carica(self, path, lato, callback):
-        chiave = (path, lato)
-        if chiave in self.cache:
-            return callback(self.cache[chiave])
-
-        def lavora():
-            try:
-                with Image.open(path) as im:
-                    im = ImageOps.exif_transpose(im)
-                    im.thumbnail((lato * 2, lato * 2))
-                    im = ImageOps.fit(im.convert("RGB"), (lato, lato))
-            except Exception:
-                return
-
-            def fatto():
-                ci = ctk.CTkImage(light_image=im, dark_image=im, size=(lato, lato))
-                self.cache[chiave] = ci
-                callback(ci)
-            self.root.after(0, fatto)
-        threading.Thread(target=lavora, daemon=True).start()
-
-
 class PaginaFoto(ctk.CTkFrame):
     """Un unico percorso: 1) Analizza  2) Controlla (tieni/elimina)  3) Conferma e sposta."""
 
@@ -473,65 +489,63 @@ class PaginaFoto(ctk.CTkFrame):
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(4, weight=1)
 
-        ctk.CTkLabel(self, text="Foto", font=font(24, True), text_color=TXT).grid(row=0, column=0, sticky="w")
-        self.passi = ctk.CTkLabel(self, text="", font=font(13), text_color=DIM)
-        self.passi.grid(row=0, column=0, sticky="e")
+        testa = intestazione(self, "Riordina foto", "Doppioni, foto venute male, screenshot e video inutili: "
+                             "li trovo, tu controlli, poi sistemo tutto.", "📷")
+        testa.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        self.passi = ctk.CTkLabel(testa.azioni, text="", font=font(13), text_color=DIM)
+        self.passi.pack(side="right")
 
         # ---------------- passo 1: cartelle e opzioni
-        box = ctk.CTkFrame(self, fg_color=CARD, corner_radius=16)
-        box.grid(row=1, column=0, sticky="ew", pady=(8, 8))
+        box = card(self, corner_radius=16)
+        box.grid(row=1, column=0, sticky="ew", pady=(0, 8))
         box.grid_columnconfigure(1, weight=1)
         for r, (t, var) in enumerate((("Foto da sistemare", self.sorg), ("Cartella finale", self.dest))):
-            ctk.CTkLabel(box, text=t, font=font(13), text_color=DIM).grid(row=r, column=0, sticky="w", padx=16, pady=6)
-            ctk.CTkEntry(box, textvariable=var, height=36, corner_radius=10, border_width=0, fg_color=BG
-                         ).grid(row=r, column=1, sticky="ew", pady=6)
+            ctk.CTkLabel(box, text=t, font=font(13), text_color=DIM).grid(row=r, column=0, sticky="w", padx=16,
+                                                                         pady=(12 if r == 0 else 4, 4))
+            campo(box, textvariable=var).grid(row=r, column=1, sticky="ew", pady=(12 if r == 0 else 4, 4))
             bottone(box, "Scegli…", lambda v=var: v.set(filedialog.askdirectory() or v.get()),
-                    primario=False, width=90).grid(row=r, column=2, padx=10)
+                    primario=False, width=90).grid(row=r, column=2, padx=10, pady=(12 if r == 0 else 4, 4))
         self.b_an = bottone(box, "1.  Analizza", self.analizza, width=150)
-        self.b_an.grid(row=0, column=3, padx=(0, 16), pady=(6, 2))
+        self.b_an.grid(row=0, column=3, padx=(0, 16), pady=(12, 4))
         self.b_ia = bottone(box, "🤖  Soggetti (IA)", self.analizza_ia, primario=False, width=150, state="disabled")
-        self.b_ia.grid(row=1, column=3, padx=(0, 16), pady=(2, 6))
+        self.b_ia.grid(row=1, column=3, padx=(0, 16), pady=4)
         opz = ctk.CTkFrame(box, fg_color="transparent")
-        opz.grid(row=2, column=0, columnspan=4, sticky="w", padx=16, pady=(2, 12))
+        opz.grid(row=2, column=0, columnspan=4, sticky="w", padx=16, pady=(6, 8))
         ctk.CTkLabel(opz, text="Video brevi sotto", font=font(12), text_color=DIM).pack(side="left")
-        ctk.CTkOptionMenu(opz, values=["2", "3", "4", "5", "8", "10"], width=64, fg_color=BG, button_color=LINE,
-                          variable=ctk.StringVar(value="3"),
-                          command=lambda v: setattr(self, "secondi", int(v))).pack(side="left", padx=6)
-        ctk.CTkLabel(opz, text="s    Simili:", font=font(12), text_color=DIM).pack(side="left")
-        sens = ctk.CTkSegmentedButton(opz, values=["Prudente", "Normale", "Aggressivo"], selected_color=ACC,
-                                      selected_hover_color=ACC_H, text_color=TXT,
-                                      command=lambda v: setattr(self, "soglia", {"Prudente": 3, "Normale": 5,
-                                                                                 "Aggressivo": 8}[v]))
+        menu(opz, ["2", "3", "4", "5", "8", "10"], ctk.StringVar(value="3"),
+             lambda v: setattr(self, "secondi", int(v)), width=64, height=30).pack(side="left", padx=6)
+        ctk.CTkLabel(opz, text="s     Simili:", font=font(12), text_color=DIM).pack(side="left")
+        sens = schede(opz, ["Prudente", "Normale", "Aggressivo"],
+                      lambda v: setattr(self, "soglia", {"Prudente": 3, "Normale": 5, "Aggressivo": 8}[v]), height=30)
         sens.pack(side="left", padx=6)
         sens.set("Normale")
-        ctk.CTkLabel(opz, text="   Alla fine:", font=font(12), text_color=DIM).pack(side="left")
-        self.modo = ctk.CTkSegmentedButton(opz, values=["Sposta", "Copia", "Lascia dove sono"], selected_color=ACC,
-                                           selected_hover_color=ACC_H, text_color=TXT)
+        ctk.CTkLabel(opz, text="    Alla fine:", font=font(12), text_color=DIM).pack(side="left")
+        self.modo = schede(opz, ["Sposta", "Copia", "Lascia dove sono"], None, height=30)
         self.modo.pack(side="left", padx=6)
         self.modo.set("Sposta")
-        self.b_cosa = ctk.CTkButton(opz, text="▴ Nascondi «Cosa cercare»", width=190, height=26, corner_radius=8,
-                                    fg_color=LINE, hover_color=CARD2, text_color=TXT, font=font(11),
-                                    command=self.mostra_nascondi_cosa)
-        self.b_cosa.pack(side="left", padx=(24, 0))
 
-        # ---------------- cosa cercare (scelta multipla)
-        self.cerca_var = {}
-        cosa = self.cosa = ctk.CTkFrame(box, fg_color=BG, corner_radius=12)
-        cosa.grid(row=3, column=0, columnspan=4, sticky="ew", padx=16, pady=(0, 14))
-        testa = ctk.CTkFrame(cosa, fg_color="transparent")
-        testa.pack(fill="x", padx=12, pady=(10, 2))
-        ctk.CTkLabel(testa, text="COSA CERCARE", font=font(11, True), text_color=DIM).pack(side="left")
-        for t, v in (("Niente", False), ("Tutto", True)):
-            ctk.CTkButton(testa, text=t, width=60, height=24, corner_radius=8, fg_color=LINE, hover_color=CARD2,
-                          text_color=TXT, font=font(11), command=lambda v=v: self._tutte_le_ricerche(v)
-                          ).pack(side="right", padx=3)
-        colonne = ctk.CTkFrame(cosa, fg_color="transparent")
-        colonne.pack(fill="x", padx=12, pady=(0, 10))
+        # ---------------- cosa cercare: bottoni a scelta multipla, sempre a portata di mano
+        self.cerca_var, self.chip = {}, {}
+        self.cosa = ctk.CTkFrame(box, fg_color=CARD2, corner_radius=12)
+        self.cosa.grid(row=3, column=0, columnspan=4, sticky="ew", padx=16, pady=(4, 14))
+        testa_c = ctk.CTkFrame(self.cosa, fg_color="transparent")
+        testa_c.pack(fill="x", padx=12, pady=(10, 4))
+        ctk.CTkLabel(testa_c, text="COSA CERCARE", font=font(11, True), text_color=TXT).pack(side="left")
+        self.l_cosa = ctk.CTkLabel(testa_c, text="", font=font(11), text_color=DIM)
+        self.l_cosa.pack(side="left", padx=8)
+        for t, v in (("Tutto", True), ("Niente", False)):
+            bottone(testa_c, t, lambda v=v: self._tutte_le_ricerche(v), stile="fantasma", width=60, height=24
+                    ).pack(side="left", padx=2)
+        self.b_cosa = bottone(testa_c, "▴ Riduci", lambda: self.mostra_nascondi_cosa(False), stile="fantasma",
+                              width=80, height=24)
+        self.b_cosa.pack(side="right")
+        self.cosa_corpo = ctk.CTkFrame(self.cosa, fg_color="transparent")
+        self.cosa_corpo.pack(fill="x", padx=12, pady=(0, 10))
         gruppi_ricerca = [
             ("Doppioni e copie", [("Doppioni_esatti", "Doppioni"), ("Foto_simili", "Foto simili"),
                                   ("LivePhoto_video", "Video Live Photo")]),
-            ("Problemi della foto", [("Sfocate", "Sfocate"), ("Mosse", "Mosse"),
-                                     ("Scure_o_vuote", "Scure o vuote"), ("Bassa_qualita", "Bassa qualità")]),
+            ("Foto venute male", [("Sfocate", "Sfocate"), ("Mosse", "Mosse"),
+                                  ("Scure_o_vuote", "Scure o vuote"), ("Bassa_qualita", "Bassa qualità")]),
             ("Provenienza e video", [("Ricevute", "Immagini ricevute"), ("Screenshot", "Screenshot"),
                                      ("Registrazioni_schermo", "Registrazioni schermo"),
                                      ("Video_ricevuti", "Video ricevuti"), ("Video_brevi", "Video brevi")]),
@@ -540,33 +554,45 @@ class PaginaFoto(ctk.CTkFrame):
                                    ("Oggetti_promemoria", "Oggetti e promemoria"),
                                    ("Scatti_accidentali", "Scatti accidentali"), ("Senza_valore", "Senza valore")]),
         ]
-        for c, (titolo, voci) in enumerate(gruppi_ricerca):
-            colonne.grid_columnconfigure(c, weight=1)
-            col = ctk.CTkFrame(colonne, fg_color="transparent")
-            col.grid(row=0, column=c, sticky="nw")
-            ctk.CTkLabel(col, text=titolo, font=font(12, True), text_color=TXT).pack(anchor="w", pady=(2, 2))
+        for r, (titolo, voci) in enumerate(gruppi_ricerca):
+            ctk.CTkLabel(self.cosa_corpo, text=titolo, font=font(12), text_color=DIM, width=150, anchor="w"
+                         ).grid(row=r, column=0, sticky="w", pady=3)
+            fila = ctk.CTkFrame(self.cosa_corpo, fg_color="transparent")
+            fila.grid(row=r, column=1, sticky="w", pady=3)
             for chiave, testo in voci:
                 v = ctk.BooleanVar(value=True)
                 self.cerca_var[chiave] = v
-                ctk.CTkCheckBox(col, text=testo, variable=v, font=font(12), checkbox_width=18, checkbox_height=18,
-                                fg_color=ACC, hover_color=ACC_H, checkmark_color=BG, border_color=LINE
-                                ).pack(anchor="w", pady=1)
+                b = ctk.CTkButton(fila, text=testo, height=28, corner_radius=14, border_width=1, font=font(12),
+                                  width=40, command=lambda v=v: v.set(not v.get()))
+                b.pack(side="left", padx=(0, 6))
+                self.chip[chiave] = (b, testo)
+                v.trace_add("write", lambda *_, k=chiave: self._colora_chip(k))
+                self._colora_chip(chiave)
+        # versione ridotta: una riga con il riassunto e il pulsante per cambiare
+        self.cosa_mini = ctk.CTkFrame(box, fg_color=CARD2, corner_radius=12)
+        bottone(self.cosa_mini, "✎  Cambia cosa cercare", lambda: self.mostra_nascondi_cosa(True), primario=False,
+                width=180, height=28).pack(side="left", padx=10, pady=8)
+        self.l_cosa_mini = ctk.CTkLabel(self.cosa_mini, text="", font=font(12), text_color=DIM, anchor="w")
+        self.l_cosa_mini.pack(side="left", fill="x", expand=True, padx=4)
 
         # ---------------- passo 2: schede di controllo (compaiono dopo l'analisi)
         self.schede_f = ctk.CTkFrame(self, fg_color="transparent")
         self.schede_f.grid(row=2, column=0, sticky="w", pady=(0, 4))
-        stile = dict(height=34, font=font(12, True), selected_color=ACC, selected_hover_color=ACC_H,
+        ctk.CTkLabel(self.schede_f, text="2. CONTROLLA I RISULTATI  ·  scegli una scheda per vedere cosa ho trovato",
+                     font=font(11, True), text_color=TXT, anchor="w").grid(row=0, column=0, columnspan=2, sticky="w",
+                                                                           pady=(2, 4))
+        stile = dict(height=34, font=font(12, True), selected_color=PRIM, selected_hover_color=PRIM_H,
                      text_color=TXT, fg_color=CARD, unselected_color=CARD, command=self.cambia_scheda)
         self.righe_tab = []
         for r, (titolo, colore, elenco) in enumerate((("DOPPIONI E SIMILI", DIM, self.SCHEDE_A),
                                                       ("FORSE INUTILI", WARN, self.SCHEDE_B),
                                                       ("SOGGETTI (IA)", WARN, self.SCHEDE_C))):
-            etichetta = ctk.CTkLabel(self.schede_f, text=titolo, font=font(10, True), text_color=colore, width=130,
+            etich = ctk.CTkLabel(self.schede_f, text=titolo, font=font(10, True), text_color=colore, width=130,
                                      anchor="w")
-            etichetta.grid(row=r, column=0, sticky="w")
+            etich.grid(row=r + 1, column=0, sticky="w")
             tab = ctk.CTkSegmentedButton(self.schede_f, values=[t for _, t in elenco], **stile)
-            tab.grid(row=r, column=1, sticky="w", pady=2)
-            self.righe_tab.append((etichetta, tab, elenco))
+            tab.grid(row=r + 1, column=1, sticky="w", pady=2)
+            self.righe_tab.append((etich, tab, elenco))
         self.tab, self.tab2, self.tab3 = (t for _, t, _ in self.righe_tab)
         self.attive = set()
         self.schede_f.grid_remove()
@@ -578,15 +604,15 @@ class PaginaFoto(ctk.CTkFrame):
         corpo.grid(row=4, column=0, sticky="nsew")
         corpo.grid_columnconfigure(0, weight=1)
         corpo.grid_rowconfigure(0, weight=1)
-        self.area = ctk.CTkScrollableFrame(corpo, fg_color="transparent", scrollbar_button_color=LINE)
+        self.area = ctk.CTkScrollableFrame(corpo, fg_color="transparent", scrollbar_button_color=LINE2)
         self.area.grid(row=0, column=0, sticky="nsew", padx=(0, 12))
         self.area.grid_columnconfigure(0, weight=1)
 
-        ant = ctk.CTkFrame(corpo, width=320, fg_color=CARD, corner_radius=16)
+        ant = card(corpo, width=320, corner_radius=16)
         ant.grid(row=0, column=1, sticky="nsew")
         ant.grid_propagate(False)
         self.a_img = ctk.CTkLabel(ant, text="Clicca una foto\nper vederla in grande", width=288, height=288,
-                                  fg_color=BG, corner_radius=12, text_color=DIM)
+                                  fg_color=CARD2, corner_radius=12, text_color=DIM)
         self.a_img.pack(padx=16, pady=(16, 8))
         self.a_info = ctk.CTkLabel(ant, text="", font=font(12), text_color=TXT, wraplength=288, justify="left")
         self.a_info.pack(anchor="w", padx=16)
@@ -595,7 +621,7 @@ class PaginaFoto(ctk.CTkFrame):
         bottone(ant, "Apri file", self.apri, primario=False).pack(fill="x", padx=16)
 
         # ---------------- passo 3: conferma
-        barra = ctk.CTkFrame(self, fg_color=CARD, corner_radius=14)
+        barra = card(self, corner_radius=14)
         barra.grid(row=5, column=0, sticky="ew", pady=(10, 0))
         self.l_tot = ctk.CTkLabel(barra, text="", font=font(13, True), text_color=TXT)
         self.l_tot.pack(side="left", padx=16, pady=10)
@@ -641,14 +667,27 @@ class PaginaFoto(ctk.CTkFrame):
             tab.configure(values=[f"{t} ({conti.get(k, 0)})" for k, t in voci])
             tab.set(titolo if self.scheda in dict(voci) else "")
 
+    def _colora_chip(self, chiave):
+        b, testo = self.chip[chiave]
+        on = self.cerca_var[chiave].get()
+        b.configure(text=("✓ " if on else "") + testo, fg_color=tema.tinta(PRIM, .2, CARD2) if on else CARD,
+                    hover_color=tema.tinta(PRIM, .3, CARD2), text_color=PRIM if on else DIM,
+                    border_color=PRIM if on else LINE)
+        n = sum(v.get() for v in self.cerca_var.values())
+        if hasattr(self, "l_cosa"):
+            self.l_cosa.configure(text=f"{n} di {len(self.cerca_var)} attive · clicca per accendere o spegnere, "
+                                       "anche più di una")
+
     def mostra_nascondi_cosa(self, mostra=None):
         visibile = self.cosa.winfo_ismapped() if mostra is None else not mostra
         if visibile:
+            nomi = [t for k, (_, t) in self.chip.items() if self.cerca_var[k].get()]
+            self.l_cosa_mini.configure(text="Cerco: " + (", ".join(nomi) if nomi else "niente"))
             self.cosa.grid_remove()
-            self.b_cosa.configure(text="▾ Mostra «Cosa cercare»")
+            self.cosa_mini.grid(row=3, column=0, columnspan=4, sticky="ew", padx=16, pady=(4, 14))
         else:
+            self.cosa_mini.grid_remove()
             self.cosa.grid()
-            self.b_cosa.configure(text="▴ Nascondi «Cosa cercare»")
 
     def _tutte_le_ricerche(self, valore):
         for v in self.cerca_var.values():
@@ -802,7 +841,7 @@ class PaginaFoto(ctk.CTkFrame):
         parte = elementi[self.pagina * per_pag:(self.pagina + 1) * per_pag]
         if raggruppata:
             for i, gruppo in enumerate(parte):
-                riga = ctk.CTkFrame(self.area, fg_color=CARD, corner_radius=14)
+                riga = card(self.area, corner_radius=14)
                 riga.grid(row=i, column=0, sticky="ew", pady=5)
                 data = gruppo[0]["data"]
                 ctk.CTkLabel(riga, text=f"{data:%d/%m/%Y %H:%M}  ·  {len(gruppo)} foto", font=font(12), text_color=DIM
@@ -821,7 +860,7 @@ class PaginaFoto(ctk.CTkFrame):
         self.mostra(primo)
 
     def _miniatura(self, master, x, migliore=False):
-        box = ctk.CTkFrame(master, fg_color=BG, corner_radius=12, border_width=3)
+        box = ctk.CTkFrame(master, fg_color=CARD, corner_radius=12, border_width=3)
         img = ctk.CTkLabel(box, text="…", width=140, height=140, fg_color=CARD2, corner_radius=10,
                            font=font(26), text_color=DIM)
         img.pack(padx=4, pady=(4, 2))
@@ -889,8 +928,8 @@ class PaginaFoto(ctk.CTkFrame):
         if self.attivo:
             el = self.elimina.get(self.attivo["path"])
             self.b_toggle.configure(text="✓  Tienila" if el else "✕  Eliminala",
-                                    fg_color=ACC if el else BAD, hover_color=ACC_H if el else "#e05555",
-                                    text_color=BG)
+                                    fg_color=ACC if el else BAD, hover_color=ACC_H if el else BAD,
+                                    text_color="#ffffff", border_width=0)
 
     def apri(self):
         if self.attivo and hasattr(os, "startfile"):
@@ -930,7 +969,7 @@ class PaginaFoto(ctk.CTkFrame):
         self.ops, self.gr, self.elimina = [], {}, {}
         self._totali()
         svuota(self.area)
-        box = ctk.CTkFrame(self.area, fg_color=CARD, corner_radius=16)
+        box = card(self.area, corner_radius=16)
         box.grid(row=0, column=0, pady=60)
         ctk.CTkLabel(box, text="✓  Fatto!", font=font(26, True), text_color=ACC).pack(padx=40, pady=(30, 6))
         ctk.CTkLabel(box, text=f"{eliminati} file nel Cestino  ·  " +
@@ -967,35 +1006,34 @@ class PaginaSincronizza(ctk.CTkFrame):
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(4, weight=1)
 
-        ctk.CTkLabel(self, text="Sincronizza PC → telefono", font=font(24, True), text_color=TXT).grid(row=0, column=0, sticky="w")
-        ctk.CTkLabel(self, text="Metti i film in una cartella del PC: arrivano sul telefono via cavo, completi e senza doppioni.",
-                     font=font(13), text_color=DIM).grid(row=1, column=0, sticky="w", pady=(0, 12))
+        intestazione(self, "Sincronizza PC → telefono", "Metti i film in una cartella del PC: arrivano sul telefono via "
+                     "cavo o Wi-Fi, completi e senza doppioni.", "🔄").grid(row=0, column=0, rowspan=2, sticky="ew", pady=(0, 14))
 
-        box = ctk.CTkFrame(self, fg_color=CARD, corner_radius=16)
+        box = card(self, corner_radius=16)
         box.grid(row=2, column=0, sticky="ew")
         box.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(box, text="Cartella del PC", font=font(13), text_color=DIM).grid(row=0, column=0, sticky="w", padx=16, pady=8)
-        ctk.CTkEntry(box, textvariable=self.pc, height=36, corner_radius=10, border_width=0, fg_color=BG
+        ctk.CTkEntry(box, textvariable=self.pc, height=36, corner_radius=9, border_width=1, border_color=LINE, fg_color=CARD2, text_color=TXT
                      ).grid(row=0, column=1, sticky="ew", pady=8)
         bottone(box, "Scegli…", lambda: self.pc.set(filedialog.askdirectory() or self.pc.get()),
                 primario=False, width=90).grid(row=0, column=2, padx=16)
         ctk.CTkLabel(box, text="Cartella del telefono", font=font(13), text_color=DIM).grid(row=1, column=0, sticky="w", padx=16, pady=8)
-        ctk.CTkComboBox(box, variable=self.tel, height=36, corner_radius=10, border_width=0, fg_color=BG,
+        ctk.CTkComboBox(box, variable=self.tel, height=36, corner_radius=9, border_width=1, border_color=LINE, fg_color=CARD2, text_color=TXT,
                         button_color=LINE, values=["/sdcard/Movies/DeviceDesk"] + sincronizza.CARTELLE_TELEFONO
                         ).grid(row=1, column=1, sticky="ew", pady=8)
         opz = ctk.CTkFrame(box, fg_color="transparent")
         opz.grid(row=2, column=0, columnspan=3, sticky="w", padx=16, pady=(4, 14))
         ctk.CTkCheckBox(opz, text="Sincronizza da solo quando colleghi il telefono o aggiungi file", variable=self.auto,
-                        fg_color=ACC, hover_color=ACC_H, checkmark_color=BG, border_color=LINE, font=font(12),
+                        fg_color=PRIM, hover_color=PRIM_H, checkmark_color="#ffffff", border_color=LINE2, text_color=TXT, font=font(12),
                         command=self.salva).pack(anchor="w", pady=2)
         ctk.CTkCheckBox(opz, text="Non copiare i file già presenti altrove sul telefono (stesso nome e dimensione)",
-                        variable=self.altrove, fg_color=ACC, hover_color=ACC_H, checkmark_color=BG,
-                        border_color=LINE, font=font(12), command=self.salva).pack(anchor="w", pady=2)
+                        variable=self.altrove, fg_color=PRIM, hover_color=PRIM_H, checkmark_color="#ffffff",
+                        border_color=LINE2, text_color=TXT, font=font(12), command=self.salva).pack(anchor="w", pady=2)
         ctk.CTkCheckBox(opz, text="Togli dal telefono i file che cancelli dal PC (solo quelli copiati da DeviceDesk)",
-                        variable=self.specchio, fg_color=WARN, hover_color=WARN, checkmark_color=BG,
-                        border_color=LINE, font=font(12), command=self.salva).pack(anchor="w", pady=2)
+                        variable=self.specchio, fg_color=WARN, hover_color=WARN, checkmark_color="#ffffff",
+                        border_color=LINE2, text_color=TXT, font=font(12), command=self.salva).pack(anchor="w", pady=2)
 
-        wf = ctk.CTkFrame(box, fg_color=BG, corner_radius=12)
+        wf = ctk.CTkFrame(box, fg_color=CARD2, corner_radius=12)
         wf.grid(row=3, column=0, columnspan=3, sticky="ew", padx=16, pady=(0, 14))
         ctk.CTkLabel(wf, text="📶  COLLEGAMENTO WI-FI", font=font(11, True), text_color=DIM).pack(side="left", padx=12, pady=10)
         self.l_wifi = ctk.CTkLabel(wf, text="non configurato" if not self.wifi else f"ultimo: {self.wifi[-1]}",
@@ -1014,18 +1052,18 @@ class PaginaSincronizza(ctk.CTkFrame):
         self.b_stop = bottone(az, "■  Ferma", lambda: self.stop.set(), primario=False, width=100, state="disabled")
         self.b_stop.pack(side="left")
 
-        stato = ctk.CTkFrame(self, fg_color=CARD, corner_radius=16)
+        stato = card(self, corner_radius=16)
         stato.grid(row=4, column=0, sticky="nsew")
         stato.grid_columnconfigure(0, weight=1)
         stato.grid_rowconfigure(3, weight=1)
         self.l_file = ctk.CTkLabel(stato, text="Pronto.", font=font(14, True), text_color=TXT, anchor="w")
         self.l_file.grid(row=0, column=0, sticky="ew", padx=16, pady=(14, 4))
-        self.barra = ctk.CTkProgressBar(stato, height=12, progress_color=ACC, fg_color=BG)
+        self.barra = ctk.CTkProgressBar(stato, height=12, progress_color=ACC, fg_color=CARD2)
         self.barra.grid(row=1, column=0, sticky="ew", padx=16)
         self.barra.set(0)
         self.l_dett = ctk.CTkLabel(stato, text="", font=font(12), text_color=DIM, anchor="w")
         self.l_dett.grid(row=2, column=0, sticky="ew", padx=16, pady=(4, 6))
-        self.log = ctk.CTkTextbox(stato, fg_color=BG, corner_radius=10, font=("Consolas", 12))
+        self.log = ctk.CTkTextbox(stato, fg_color=CARD2, corner_radius=10, font=("Consolas", 12), text_color=TXT)
         self.log.grid(row=3, column=0, sticky="nsew", padx=16, pady=(0, 16))
 
         self.after(3000, self._ciclo_auto)
@@ -1112,7 +1150,7 @@ class PaginaSincronizza(ctk.CTkFrame):
         w = ctk.CTkToplevel(self)
         w.title("Associa il telefono via Wi-Fi")
         w.geometry("520x470")
-        w.configure(fg_color=BG)
+        w.configure(fg_color=CARD2)
         w.transient(self)
         w.after(100, w.grab_set)
         guida = ("Sul telefono (stessa rete Wi-Fi del PC):\n"
@@ -1208,6 +1246,9 @@ class PaginaSincronizza(ctk.CTkFrame):
                     self.ultima_firma = sincronizza.firma_cartella(self.pc.get())
                     self.ultimo_tel = ser
                     self.after(0, lambda: (self.barra.set(1), self.l_file.configure(text="Sincronizzato ✓")))
+                    if automatico:
+                        self.app.notifica("Telefono sincronizzato", f"La cartella {os.path.basename(self.pc.get())} "
+                                                                    "è aggiornata sul telefono.")
             except Exception as exc:
                 logging.exception("sincronizza")
                 self.scrivi(f"Errore: {exc}")
@@ -1250,27 +1291,47 @@ class PaginaPC(ctk.CTkFrame):
         self.dati = None
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(2, weight=1)
-        testa = ctk.CTkFrame(self, fg_color="transparent")
-        testa.grid(row=0, column=0, sticky="ew", pady=(0, 10))
-        ctk.CTkLabel(testa, text="Questo PC", font=font(24, True), text_color=TXT).pack(side="left")
-        self.b_diag = bottone(testa, "🩺  Diagnostica il PC", self.diagnostica, width=190)
+        testa = intestazione(self, "Questo PC", "Diagnosi, temperature, dischi, programmi all'avvio, driver e spazio.", "🖥")
+        testa.grid(row=0, column=0, sticky="ew", pady=(0, 12))
+        self.b_diag = bottone(testa.azioni, "🩺  Diagnostica il PC", self.diagnostica, width=190)
         self.b_diag.pack(side="right")
+        self.SCHEDE = {"Diagnosi": None, "Temperature": VistaTemperature, "Dischi": VistaDischi, "Avvio": VistaAvvio,
+                       "Driver": VistaDriver, "Spazio": VistaSpazio}
+        self.tab = schede(self, list(self.SCHEDE), self.mostra_scheda)
+        self.tab.grid(row=1, column=0, sticky="w", pady=(0, 12))
+        self.contenuto = ctk.CTkFrame(self, fg_color="transparent")
+        self.contenuto.grid(row=2, column=0, sticky="nsew")
+        self.contenuto.grid_columnconfigure(0, weight=1)
+        self.contenuto.grid_rowconfigure(0, weight=1)
 
-        az = ctk.CTkFrame(self, fg_color="transparent")
-        az.grid(row=1, column=0, sticky="ew", pady=(0, 10))
+        diag = ctk.CTkFrame(self.contenuto, fg_color="transparent")
+        diag.grid_columnconfigure(0, weight=1)
+        diag.grid_rowconfigure(1, weight=1)
+        self.viste = {"Diagnosi": diag}
+        az = ctk.CTkFrame(diag, fg_color="transparent")
+        az.grid(row=0, column=0, sticky="ew", pady=(0, 10))
         for testo, cmd in (("🧹 Pulisci temporanei", self.pulisci),
-                           ("🚀 App all'avvio", lambda: self._apri("ms-settings:startupapps")),
                            ("⟳ Windows Update", lambda: self._apri("ms-settings:windowsupdate")),
                            ("💽 Ottimizza unità", lambda: self._apri("dfrgui")),
                            ("🛡 Sicurezza", lambda: self._apri("windowsdefender:"))):
-            bottone(az, testo, cmd, primario=False, width=150).pack(side="left", padx=(0, 6))
+            bottone(az, testo, cmd, primario=False, width=160).pack(side="left", padx=(0, 6))
 
-        self.area = ctk.CTkScrollableFrame(self, fg_color="transparent", scrollbar_button_color=LINE)
-        self.area.grid(row=2, column=0, sticky="nsew")
+        self.area = ctk.CTkScrollableFrame(diag, fg_color="transparent", scrollbar_button_color=LINE2)
+        self.area.grid(row=1, column=0, sticky="nsew")
         self.area.grid_columnconfigure(0, weight=1)
-        ctk.CTkLabel(self.area, text="Premi «Diagnostica il PC»: controllo dischi, aggiornamenti, antivirus,\n"
-                                     "stabilità, temperature e programmi all'avvio. Non modifico niente.",
-                     text_color=DIM, font=font(14), justify="center").grid(row=0, column=0, pady=90)
+        vuoto(self.area, "🩺", "Controllo completo del PC", "Premi «Diagnostica il PC»: controllo dischi, aggiornamenti, "
+              "antivirus, stabilità, temperature e programmi all'avvio. Non modifico niente.").grid(row=0, column=0, pady=70)
+        self.tab.set("Diagnosi")
+        self.mostra_scheda("Diagnosi")
+
+    def mostra_scheda(self, nome):
+        if nome not in self.viste:
+            self.viste[nome] = self.SCHEDE[nome](self.contenuto, self.app)
+        for v in self.viste.values():
+            v.grid_forget()
+        self.viste[nome].grid(row=0, column=0, sticky="nsew")
+        if self.tab.get() != nome:
+            self.tab.set(nome)
 
     def _apri(self, cosa):
         try:
@@ -1298,13 +1359,9 @@ class PaginaPC(ctk.CTkFrame):
         voto, controlli = windows_diag.valuta(d)
         vc = ACC if voto >= 75 else WARN if voto >= 50 else BAD
         sist = d.get("os", {})
-        testa = ctk.CTkFrame(self.area, fg_color=CARD, corner_radius=16)
+        testa = card(self.area, corner_radius=16)
         testa.grid(row=0, column=0, sticky="ew", pady=(0, 8))
-        badge = ctk.CTkFrame(testa, width=96, height=96, corner_radius=22, fg_color=BG, border_width=3, border_color=vc)
-        badge.pack(side="left", padx=18, pady=18)
-        badge.pack_propagate(False)
-        ctk.CTkLabel(badge, text=str(voto), font=font(34, True), text_color=vc).place(relx=.5, rely=.42, anchor="center")
-        ctk.CTkLabel(badge, text="su 100", font=font(10), text_color=DIM).place(relx=.5, rely=.8, anchor="center")
+        Anello(testa, voto).pack(side="left", padx=18, pady=16)
         info = ctk.CTkFrame(testa, fg_color="transparent")
         info.pack(side="left", fill="x", expand=True)
         ctk.CTkLabel(info, text=sist.get("pc") or "Questo PC", font=font(22, True), text_color=TXT).pack(anchor="w")
@@ -1328,7 +1385,7 @@ class PaginaPC(ctk.CTkFrame):
                    f"BIOS {sch.get('bios', '?')}" + (f" del {sch['bios_data']}" if sch.get("bios_data") else ""))]
         for i, (t, v, sotto) in enumerate(valori):
             comp.grid_columnconfigure(i % 2, weight=1)
-            f = ctk.CTkFrame(comp, fg_color=CARD, corner_radius=14)
+            f = card(comp, corner_radius=14)
             f.grid(row=i // 2, column=i % 2, sticky="ew", padx=(0 if i % 2 == 0 else 6, 0), pady=3)
             ctk.CTkLabel(f, text=t, font=font(11), text_color=DIM).pack(anchor="w", padx=14, pady=(10, 0))
             ctk.CTkLabel(f, text=v, font=font(15, True), text_color=TXT, wraplength=360, justify="left").pack(anchor="w", padx=14)
@@ -1338,7 +1395,7 @@ class PaginaPC(ctk.CTkFrame):
         vol = [v for v in d.get("volumi", []) if v.get("tot")]
         if vol:
             ctk.CTkLabel(self.area, text="SPAZIO SUI DISCHI", font=font(11, True), text_color=DIM).grid(row=2, column=0, sticky="w", pady=(10, 4))
-            f = ctk.CTkFrame(self.area, fg_color=CARD, corner_radius=14)
+            f = card(self.area, corner_radius=14)
             f.grid(row=3, column=0, sticky="ew")
             for v in sorted(vol, key=lambda x: x["lettera"]):
                 r = ctk.CTkFrame(f, fg_color="transparent")
@@ -1346,7 +1403,7 @@ class PaginaPC(ctk.CTkFrame):
                 usato = 1 - v["libero"] / v["tot"]
                 ctk.CTkLabel(r, text=f"{v['lettera']}:  {v.get('etichetta') or ''}", font=font(12, True), text_color=TXT,
                              width=140, anchor="w").pack(side="left")
-                b = ctk.CTkProgressBar(r, height=10, fg_color=BG,
+                b = ctk.CTkProgressBar(r, height=10, fg_color=CARD2,
                                        progress_color=BAD if usato > .9 else WARN if usato > .8 else ACC)
                 b.pack(side="left", fill="x", expand=True, padx=10)
                 b.set(usato)
@@ -1355,7 +1412,7 @@ class PaginaPC(ctk.CTkFrame):
 
         ctk.CTkLabel(self.area, text="CONTROLLI", font=font(11, True), text_color=DIM).grid(row=4, column=0, sticky="w", pady=(12, 4))
         for i, (titolo, valore, esito, cons) in enumerate(sorted(controlli, key=lambda x: {PROBLEMA: 0, ATTENZIONE: 1}.get(x[2], 2))):
-            f = ctk.CTkFrame(self.area, fg_color=CARD, corner_radius=12)
+            f = card(self.area, corner_radius=12)
             f.grid(row=5 + i, column=0, sticky="ew", pady=3)
             ctk.CTkLabel(f, text="●", text_color=COL_ESITO[esito], font=font(18)).pack(side="left", padx=(14, 8))
             t = ctk.CTkFrame(f, fg_color="transparent")
@@ -1368,7 +1425,7 @@ class PaginaPC(ctk.CTkFrame):
             base = 6 + len(controlli)
             ctk.CTkLabel(self.area, text=f"PROGRAMMI ALL'AVVIO ({len(avvio)})", font=font(11, True), text_color=DIM
                          ).grid(row=base, column=0, sticky="w", pady=(12, 4))
-            f = ctk.CTkFrame(self.area, fg_color=CARD, corner_radius=12)
+            f = card(self.area, corner_radius=12)
             f.grid(row=base + 1, column=0, sticky="ew")
             for a in avvio[:20]:
                 ctk.CTkLabel(f, text=f"•  {a.get('nome', '?')}", font=font(12), text_color=TXT, anchor="w").pack(anchor="w", padx=14, pady=1)
@@ -1395,16 +1452,15 @@ class PaginaGaming(ctk.CTkFrame):
         self.app = app
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(3, weight=1)
-        ctk.CTkLabel(self, text="Ottimizza per il gaming", font=font(24, True), text_color=TXT).grid(row=0, column=0, sticky="w")
-        ctk.CTkLabel(self, text="Solo impostazioni ufficiali di Windows. Prima di cambiarle salvo i valori originali: "
-                                "«Ripristina» rimette tutto com'era.", font=font(13), text_color=DIM
-                     ).grid(row=1, column=0, sticky="w", pady=(0, 12))
+        intestazione(self, "Gaming", "Solo impostazioni ufficiali di Windows. Prima di cambiarle salvo i valori "
+                     "originali: «Ripristina» rimette tutto com'era.", "🎮").grid(row=0, column=0, rowspan=2, sticky="ew",
+                                                                                  pady=(0, 14))
         az = ctk.CTkFrame(self, fg_color="transparent")
         az.grid(row=2, column=0, sticky="ew", pady=(0, 10))
         bottone(az, "⚡  Applica le consigliate", self.applica_consigliate, width=210).pack(side="left")
         bottone(az, "⟳  Aggiorna", self.carica, primario=False, width=110).pack(side="left", padx=8)
         bottone(az, "↶  Ripristina originali", self.ripristina_tutto, primario=False, width=180).pack(side="right")
-        self.area = ctk.CTkScrollableFrame(self, fg_color="transparent", scrollbar_button_color=LINE)
+        self.area = ctk.CTkScrollableFrame(self, fg_color="transparent", scrollbar_button_color=LINE2)
         self.area.grid(row=3, column=0, sticky="nsew")
         self.area.grid_columnconfigure(0, weight=1)
         self.after(500, self.carica)
@@ -1431,7 +1487,7 @@ class PaginaGaming(ctk.CTkFrame):
         ctk.CTkLabel(self.area, text="IMPOSTAZIONI DI WINDOWS", font=font(11, True), text_color=DIM).grid(row=r, column=0, sticky="w", pady=(4, 4))
         r += 1
         for v in voci:
-            f = ctk.CTkFrame(self.area, fg_color=CARD, corner_radius=12)
+            f = card(self.area, corner_radius=12)
             f.grid(row=r, column=0, sticky="ew", pady=3)
             r += 1
             col = ACC if v["attiva"] else WARN if v["attiva"] is False else DIM
@@ -1455,7 +1511,7 @@ class PaginaGaming(ctk.CTkFrame):
                          ).grid(row=r, column=0, sticky="w", pady=(14, 4))
             r += 1
             for h in hw:
-                f = ctk.CTkFrame(self.area, fg_color=CARD, corner_radius=12)
+                f = card(self.area, corner_radius=12)
                 f.grid(row=r, column=0, sticky="ew", pady=3)
                 r += 1
                 ctk.CTkLabel(f, text="●", text_color=ACC if h["ok"] else WARN, font=font(18)).pack(side="left", padx=(14, 8))
@@ -1506,52 +1562,231 @@ class PaginaGaming(ctk.CTkFrame):
 
 
 # =========================================================================== finestra
+NAVIGAZIONE = [
+    (None, [("riepilogo", "🏠", "Riepilogo")]),
+    ("PC", [("pc", "🖥", "Questo PC"), ("gaming", "🎮", "Gaming")]),
+    ("Telefoni", [("telefoni", "📱", "Telefoni"), ("ottimizza", "🧹", "Ottimizza Android"),
+                  ("sincronizza", "🔄", "Sincronizza")]),
+    ("Foto", [("foto", "📷", "Riordina foto"), ("cerca", "🔎", "Cerca e persone"), ("converti", "🔁", "Converti")]),
+]
+PAGINE = {"riepilogo": PaginaRiepilogo, "pc": PaginaPC, "gaming": PaginaGaming, "telefoni": PaginaTelefoni,
+          "ottimizza": PaginaOttimizza, "foto": PaginaFoto, "sincronizza": PaginaSincronizza, "cerca": PaginaCerca,
+          "converti": PaginaConverti, "impostazioni": PaginaImpostazioni}
+
+
+class Pagine(dict):
+    """Le pagine si creano solo la prima volta che servono: l'avvio è più veloce e consuma meno."""
+
+    def __init__(self, app, contenitore):
+        super().__init__()
+        self.app, self.contenitore = app, contenitore
+
+    def __missing__(self, chiave):
+        pagina = PAGINE[chiave](self.contenitore, self.app)
+        self[chiave] = pagina
+        return pagina
+
+
 class App(ctk.CTk):
     def __init__(self):
-        super().__init__()
+        self.imp = impostazioni.carica()
+        tema.imposta_tema(self.imp.get("tema", "Scuro"))
+        super().__init__(fg_color=BG)
         self.title(APP)
-        self.geometry("1280x800")
-        self.minsize(1080, 680)
-        self.configure(fg_color=BG)
+        self.geometry("1320x840")
+        self.minsize(1100, 700)
+        self.icona = None
+        self._avvisati = set()
         icona = os.path.join(os.path.dirname(os.path.abspath(__file__)), "devicedesk.ico")
-        if os.path.exists(icona):
+        self.percorso_icona = icona if os.path.exists(icona) else None
+        if self.percorso_icona:
             try:
                 self.iconbitmap(icona)
             except Exception:
                 pass
         self.grid_columnconfigure(1, weight=1)
-        self.grid_rowconfigure(0, weight=1)
+        self.grid_rowconfigure(1, weight=1)
 
-        sb = ctk.CTkFrame(self, width=230, fg_color=SIDEBAR, corner_radius=0)
-        sb.grid(row=0, column=0, rowspan=2, sticky="nsw")
+        # ---- barra laterale
+        sb = ctk.CTkFrame(self, width=236, fg_color=SIDEBAR, corner_radius=0)
+        sb.grid(row=0, column=0, rowspan=3, sticky="nsw")
         sb.grid_propagate(False)
-        ctk.CTkLabel(sb, text="▣  DeviceDesk", font=font(21, True), text_color=TXT).pack(anchor="w", padx=22, pady=(26, 0))
-        ctk.CTkLabel(sb, text="PC e telefoni sotto controllo", font=font(12), text_color=DIM).pack(anchor="w", padx=22, pady=(0, 26))
+        ctk.CTkFrame(self, width=1, fg_color=LINE, corner_radius=0).grid(row=0, column=0, rowspan=3, sticky="nse")
+        logo = ctk.CTkFrame(sb, fg_color="transparent", height=70)
+        logo.pack(fill="x", padx=18, pady=(18, 10))
+        self.logo_quadrato = ctk.CTkLabel(logo, text="D", width=36, height=36, corner_radius=10, fg_color=PRIM,
+                                          text_color="#ffffff", font=font(18, True))
+        self.logo_quadrato.pack(side="left")
+        tt = ctk.CTkFrame(logo, fg_color="transparent")
+        tt.pack(side="left", padx=10)
+        self.logo_nome = ctk.CTkLabel(tt, text="DeviceDesk", font=tema.font_titolo(17), text_color=TXT, anchor="w")
+        self.logo_nome.pack(anchor="w")
+        self.logo_motto = ctk.CTkLabel(tt, text="PC e telefoni sotto controllo", font=font(11), text_color=DIM, anchor="w")
+        self.logo_motto.pack(anchor="w")
+        self.voci = {}
+        for sez, voci in NAVIGAZIONE:
+            if sez:
+                ctk.CTkLabel(sb, text=sez.upper(), font=font(10, True), text_color=DIM, anchor="w").pack(
+                    fill="x", padx=24, pady=(12, 2))
+            for chiave, icona_voce, testo in voci:
+                self._voce(sb, chiave, icona_voce, testo)
+        basso = ctk.CTkFrame(sb, fg_color="transparent")
+        basso.pack(side="bottom", fill="x", padx=12, pady=12)
+        self.b_agg = ctk.CTkButton(basso, text=f"Versione {VERSIONE}  ·  ⟳ Aggiornamenti", height=28, corner_radius=8,
+                                   fg_color="transparent", hover_color=CARD2, text_color=DIM, font=font(11),
+                                   command=lambda: self.controlla_aggiornamenti(manuale=True))
+        self.b_agg.pack(side="bottom", fill="x")
+        riga = ctk.CTkFrame(basso, fg_color="transparent")
+        riga.pack(side="bottom", fill="x", pady=(0, 4))
+        self._voce(riga, "impostazioni", "⚙", "Impostazioni", side="left")
+        self.b_tema = ctk.CTkButton(riga, text="☀" if tema.scuro() else "☾", width=40, height=38, corner_radius=9,
+                                    fg_color="transparent", hover_color=CARD2, text_color=TXT, font=font(16),
+                                    command=self.cambia_tema)
+        self.b_tema.pack(side="right")
 
-        # la barra di stato va creata prima delle sezioni, che possono scriverci subito
-        self.barra = ctk.CTkLabel(self, text="", anchor="w", font=font(12), text_color=DIM)
-        self.barra.grid(row=1, column=1, sticky="ew", padx=28, pady=(0, 10))
+        # ---- barra del titolo, contenuto, barra di stato
+        self.barra_titolo = None
+        self.cornice = integra(self, self.chiudi_finestra, classica=self.imp.get("barra_classica"))
+        if self.cornice:
+            self.barra_titolo = BarraTitolo(self, self, self.cornice, self.chiudi_finestra)
+            self.barra_titolo.grid(row=0, column=1, sticky="ew")
+            for w in (logo, self.logo_nome, self.logo_motto, tt):
+                self.barra_titolo.zona_trascinamento(w)
+        else:
+            ctk.CTkFrame(self, height=8, fg_color="transparent").grid(row=0, column=1)
+        stato = ctk.CTkFrame(self, fg_color="transparent", height=30)
+        stato.grid(row=2, column=1, sticky="ew", padx=28, pady=(0, 8))
+        ctk.CTkFrame(stato, width=7, height=7, corner_radius=4, fg_color=ACC).pack(side="left", padx=(0, 8))
+        self.barra = ctk.CTkLabel(stato, text="Pronto.", anchor="w", font=font(12), text_color=DIM)
+        self.barra.pack(side="left", fill="x", expand=True)
         corpo = ctk.CTkFrame(self, fg_color="transparent")
-        corpo.grid(row=0, column=1, sticky="nsew", padx=26, pady=(22, 8))
+        corpo.grid(row=1, column=1, sticky="nsew", padx=28, pady=(6 if self.cornice else 18, 6))
         corpo.grid_columnconfigure(0, weight=1)
         corpo.grid_rowconfigure(0, weight=1)
-        self.pagine = {"pc": PaginaPC(corpo, self), "gaming": PaginaGaming(corpo, self),
-                       "telefoni": PaginaTelefoni(corpo, self), "ottimizza": PaginaOttimizza(corpo, self),
-                       "foto": PaginaFoto(corpo, self), "sincronizza": PaginaSincronizza(corpo, self)}
-        self.voci = {}
-        for chiave, testo in (("pc", "🖥   Questo PC"), ("gaming", "🎮   Gaming"), ("telefoni", "📱   Telefoni"), ("ottimizza", "🧹   Ottimizza Android"),
-                              ("foto", "📷   Foto"), ("sincronizza", "🔄   Sincronizza")):
-            b = ctk.CTkButton(sb, text=testo, anchor="w", height=42, corner_radius=10, fg_color="transparent",
-                              hover_color=CARD, text_color=TXT, font=font(14), command=lambda k=chiave: self.vai(k))
-            b.pack(fill="x", padx=12, pady=2)
-            self.voci[chiave] = b
-        self.b_agg = ctk.CTkButton(sb, text=f"Versione {VERSIONE}  ·  ⟳ Aggiornamenti", height=30, corner_radius=8,
-                                   fg_color="transparent", hover_color=CARD, text_color=DIM, font=font(11),
-                                   command=lambda: self.controlla_aggiornamenti(manuale=True))
-        self.b_agg.pack(side="bottom", fill="x", padx=12, pady=12)
+        self.pagine = Pagine(self, corpo)
+        self.attuale = None
+        self.vai("riepilogo")
 
-        self.vai("pc")
+        # ---- sottofondo
+        self.protocol("WM_DELETE_WINDOW", self.chiudi_finestra)
+        self.icona = sfondo.Icona(self.percorso_icona, lambda fn: self.after(0, fn), self.mostra,
+                                  self._sincronizza_ora, self.esci)
+        sfondo.istanza_unica(lambda: self.after(0, self.mostra))
+        if sincronizza.carica_impostazioni().get("auto"):
+            self.after(1500, lambda: self.pagine["sincronizza"])  # la sincronizzazione automatica parte da lì
+        if sfondo.avviato_in_sfondo() and self.icona.attiva:
+            self.withdraw()
         self.after(5000, self.controlla_aggiornamenti)
+        self.after(60_000, self._controlli_periodici)
+
+    # ---------------------------------------------------------------- barra laterale
+    def _voce(self, master, chiave, icona, testo, side=None):
+        b = ctk.CTkButton(master, text=f"{icona}   {testo}", anchor="w", height=38, corner_radius=9,
+                          fg_color="transparent", hover_color=CARD2, text_color=TXT, font=font(13),
+                          command=lambda: self.vai(chiave))
+        if side:
+            b.pack(side=side, fill="x", expand=True)
+        else:
+            b.pack(fill="x", padx=12, pady=1)
+        self.voci[chiave] = b
+
+    def vai(self, chiave, scheda=None):
+        pagina = self.pagine[chiave]
+        if self.attuale is not pagina:
+            for p in self.pagine.values():
+                if p is not pagina:
+                    p.grid_forget()
+            pagina.grid(row=0, column=0, sticky="nsew")
+            self.attuale = pagina
+        for k, b in self.voci.items():
+            attiva = k == chiave
+            b.configure(fg_color=tema.tinta(PRIM, .14, SIDEBAR) if attiva else "transparent",
+                        text_color=PRIM if attiva else TXT, font=font(13, attiva))
+        if scheda and hasattr(pagina, "mostra_scheda"):
+            pagina.mostra_scheda(scheda)
+
+    def stato(self, testo):
+        self.after(0, lambda: self.barra.configure(text=testo))
+
+    # ---------------------------------------------------------------- tema
+    def cambia_tema(self):
+        nuovo = "Chiaro" if tema.scuro() else "Scuro"
+        impostazioni.imposta("tema", nuovo)
+        self.applica_tema(nuovo)
+        if "impostazioni" in self.pagine:
+            self.pagine["impostazioni"].tema.set(nuovo)
+
+    def applica_tema(self, modo):
+        tema.imposta_tema(modo)
+        self.b_tema.configure(text="☀" if tema.scuro() else "☾")
+        colora_cornice(self, barra_classica=self.cornice is None)
+        attuale = next((k for k, p in self.pagine.items() if p is self.attuale), "riepilogo")
+        self.vai(attuale)
+
+    # ---------------------------------------------------------------- sottofondo e notifiche
+    def notifica(self, titolo, testo):
+        self.stato(f"{titolo}: {testo}")
+        if impostazioni.carica().get("notifiche", True) and self.icona and self.icona.attiva:
+            self.icona.notifica(titolo, testo)
+
+    def mostra(self):
+        self.deiconify()
+        self.lift()
+        self.focus_force()
+        if self.cornice:
+            self.cornice.aggiorna()
+
+    def chiudi_finestra(self):
+        if impostazioni.carica().get("sfondo", True) and self.icona and self.icona.attiva:
+            self.withdraw()
+            if not getattr(self, "_detto_sfondo", False):
+                self._detto_sfondo = True
+                self.icona.notifica("DeviceDesk è ancora attivo", "Lo trovi vicino all'orologio. "
+                                    "Per chiuderlo: tasto destro sull'icona › Esci.")
+        else:
+            self.esci()
+
+    def esci(self):
+        if self.icona:
+            self.icona.chiudi()
+        sfondo.chiudi_istanza()
+        self.destroy()
+
+    def _sincronizza_ora(self):
+        self.mostra()
+        self.vai("sincronizza")
+        self.pagine["sincronizza"].avvia()
+
+    def _controlli_periodici(self):
+        """Ogni 30 minuti: avvisa se un disco è quasi pieno (una volta al giorno per disco)."""
+        def lavora():
+            try:
+                import psutil
+                soglia = impostazioni.carica().get("avvisa_disco_pct", 10) / 100
+                oggi = datetime.date.today().isoformat()
+                for p in psutil.disk_partitions(all=False):
+                    try:
+                        u = psutil.disk_usage(p.mountpoint)
+                    except Exception:
+                        continue
+                    chiave = (p.mountpoint, oggi)
+                    if u.total and u.free / u.total < soglia and chiave not in self._avvisati:
+                        self._avvisati.add(chiave)
+                        self.notifica("Disco quasi pieno", f"Su {p.mountpoint[:2]} restano {diagnosi.gb(u.free)}. "
+                                                           "Apri DeviceDesk › Questo PC › Spazio.")
+            except Exception:
+                logging.debug("controlli periodici", exc_info=True)
+        threading.Thread(target=lavora, daemon=True).start()
+        self.after(30 * 60_000, self._controlli_periodici)
+
+    # ---------------------------------------------------------------- cartelle ricordate
+    def ultima_cartella_foto(self):
+        if "foto" in self.pagine and self.pagine["foto"].sorg.get():
+            return self.pagine["foto"].sorg.get()
+        return impostazioni.carica().get("cartella_foto", "")
+
+    def ricorda_cartella_foto(self, c):
+        impostazioni.imposta("cartella_foto", c)
 
     # ---------------------------------------------------------------- aggiornamenti
     def controlla_aggiornamenti(self, manuale=False):
@@ -1569,8 +1804,9 @@ class App(ctk.CTk):
                     self.after(0, lambda: messagebox.showwarning(APP, f"Non riesco a controllare gli aggiornamenti:\n{exc}"))
                 return
             if info:
-                self.after(0, lambda: (self.b_agg.configure(text=f"⬆ Aggiorna alla {info['versione']}", text_color=ACC),
+                self.after(0, lambda: (self.b_agg.configure(text=f"⬆ Aggiorna alla {info['versione']}", text_color=PRIM),
                                        self._finestra_aggiornamento(info)))
+                self.notifica("Aggiornamento disponibile", f"DeviceDesk {info['versione']} è pronto da installare.")
             elif manuale:
                 self.after(0, lambda: messagebox.showinfo(APP, f"Hai già l'ultima versione ({VERSIONE}) 👍"))
         threading.Thread(target=lavora, daemon=True).start()
@@ -1584,38 +1820,42 @@ class App(ctk.CTk):
             self.controlla_aggiornamenti(manuale=True)
 
     def _finestra_aggiornamento(self, info):
-        w = ctk.CTkToplevel(self)
+        self.mostra()
+        w = ctk.CTkToplevel(self, fg_color=BG)
         w.title("Aggiornamento disponibile")
-        w.geometry("520x440")
-        w.configure(fg_color=BG)
+        w.geometry("540x460")
         w.transient(self)
         w.after(100, w.grab_set)
+        w.after(150, lambda: colora_cornice(w, barra_classica=True))
         ctk.CTkLabel(w, text=f"DeviceDesk {info['versione']} è disponibile", font=font(18, True), text_color=TXT
-                     ).pack(anchor="w", padx=20, pady=(20, 2))
+                     ).pack(anchor="w", padx=22, pady=(22, 2))
         ctk.CTkLabel(w, text=f"Tu hai la {VERSIONE}" + (f" · download {diagnosi.gb(info['dimensione'])}"
                                                        if info.get("dimensione") else ""),
-                     font=font(12), text_color=DIM).pack(anchor="w", padx=20)
-        ctk.CTkLabel(w, text="NOVITÀ", font=font(11, True), text_color=DIM).pack(anchor="w", padx=20, pady=(14, 4))
-        nov = ctk.CTkTextbox(w, height=200, fg_color=CARD, corner_radius=10, wrap="word", font=font(12))
-        nov.pack(fill="both", expand=True, padx=20)
+                     font=font(12), text_color=DIM).pack(anchor="w", padx=22)
+        sezione(w, "Novità").pack(anchor="w", padx=22, pady=(14, 4))
+        nov = ctk.CTkTextbox(w, height=200, fg_color=CARD, corner_radius=10, wrap="word", font=font(12), text_color=TXT,
+                             border_width=1, border_color=LINE)
+        nov.pack(fill="both", expand=True, padx=22)
         nov.insert("1.0", info["novita"] or "Miglioramenti e correzioni.")
         nov.configure(state="disabled")
-        barra = ctk.CTkProgressBar(w, height=8, progress_color=ACC, fg_color=CARD)
-        barra.set(0)
+        barra_p = tema.barra(w, 0)
         stato = ctk.CTkLabel(w, text="", font=font(12), text_color=DIM)
         bot = ctk.CTkFrame(w, fg_color="transparent")
-        bot.pack(fill="x", padx=20, pady=16)
+        bot.pack(fill="x", padx=22, pady=16)
 
         def aggiorna():
             b_si.configure(state="disabled", text="Scarico…")
-            barra.pack(fill="x", padx=20, before=bot)
+            barra_p.pack(fill="x", padx=22, before=bot)
             stato.pack(before=bot)
 
             def lavora():
                 try:
-                    cmd = aggiornamenti.installa(info, lambda f: self.after(0, lambda: barra.set(f)),
+                    cmd = aggiornamenti.installa(info, lambda f: self.after(0, lambda: barra_p.set(f)),
                                                  log=lambda m: self.after(0, lambda: stato.configure(text=m)))
                     self.after(0, lambda: stato.configure(text="Installo e riavvio DeviceDesk…"))
+                    if self.icona:
+                        self.icona.chiudi()
+                    sfondo.chiudi_istanza()
                     self.after(800, lambda: aggiornamenti.avvia_e_chiudi(cmd))
                 except Exception as exc:
                     logging.exception("aggiornamento")
@@ -1627,15 +1867,89 @@ class App(ctk.CTk):
         b_si.pack(side="right")
         bottone(bot, "Più tardi", w.destroy, primario=False, width=110).pack(side="right", padx=8)
 
-    def vai(self, chiave):
-        for k, p in self.pagine.items():
-            p.grid_forget()
-            self.voci[k].configure(fg_color=CARD if k == chiave else "transparent")
-        self.pagine[chiave].grid(row=0, column=0, sticky="nsew")
 
-    def stato(self, testo):
-        self.after(0, lambda: self.barra.configure(text=testo))
+# =========================================================================== prova automatica (solo per lo sviluppo)
+def giro_di_prova(app, cartella):
+    """DEVICEDESK_FOTO=cartella: apre ogni pagina e scheda, salva uno screenshot della finestra ed esce.
+
+    Serve al controllo automatico su GitHub per vedere l'app vera su Windows senza toccare niente.
+    """
+    import traceback
+    os.makedirs(cartella, exist_ok=True)
+    errori = open(os.path.join(cartella, "errori.txt"), "w", encoding="utf-8")
+
+    def segnala(exc, val, tb):
+        errori.write("".join(traceback.format_exception(exc, val, tb)) + "\n")
+        errori.flush()
+    app.report_callback_exception = segnala
+    passi = []
+    for tema_nome in ("Scuro", "Chiaro"):
+        passi.append(("tema", tema_nome))
+        for chiave in ["riepilogo", "pc", "gaming", "telefoni", "ottimizza", "sincronizza", "foto", "cerca",
+                       "converti", "impostazioni"]:
+            passi.append(("pagina", chiave))
+            if chiave == "pc" and tema_nome == "Scuro":
+                for s in ("Temperature", "Dischi", "Avvio", "Driver", "Spazio", "Diagnosi"):
+                    passi.append(("scheda", s))
+            if chiave == "telefoni" and tema_nome == "Scuro":
+                passi += [("vista", "backup"), ("vista", "pulizia"), ("vista", "diagnosi")]
+    passi += [("tema", "Scuro"), ("pagina", "riepilogo"), ("massimizza", None), ("massimizza", None),
+              ("diagnosi", None)]
+    stato = {"i": 0, "n": 0, "tema": "Scuro"}
+
+    def foto(nome):
+        try:
+            from PIL import ImageGrab
+            app.update()
+            if app.cornice:
+                import ctypes
+                from ctypes import wintypes
+                r = wintypes.RECT()
+                ctypes.windll.user32.GetWindowRect(app.cornice.hwnd, ctypes.byref(r))
+                box = (r.left, r.top, r.right, r.bottom)
+            else:
+                x, y = app.winfo_rootx(), app.winfo_rooty()
+                box = (x, max(0, y - 32), x + app.winfo_width(), y + app.winfo_height())
+            ImageGrab.grab(box, all_screens=True).save(os.path.join(cartella, f"{stato['n']:02d}_{nome}.png"))
+            stato["n"] += 1
+        except Exception:
+            segnala(*sys.exc_info())
+
+    def passo():
+        if stato["i"] >= len(passi):
+            errori.close()
+            app.esci()
+            return
+        tipo, val = passi[stato["i"]]
+        stato["i"] += 1
+        attesa = 1800
+        try:
+            if tipo == "tema":
+                app.applica_tema(val)
+                stato["tema"] = val
+            elif tipo == "pagina":
+                app.vai(val)
+            elif tipo == "scheda":
+                app.pagine["pc"].mostra_scheda(val)
+                attesa = 9000 if val in ("Dischi", "Driver", "Temperature") else 2500
+            elif tipo == "vista":
+                app.pagine["telefoni"].vista(val)
+            elif tipo == "massimizza":
+                app.barra_titolo.massimizza() if app.barra_titolo else app.state("zoomed")
+            elif tipo == "diagnosi":
+                app.vai("pc", "Diagnosi")
+                app.pagine["pc"].diagnostica()
+                attesa = 45000
+        except Exception:
+            segnala(*sys.exc_info())
+        if val == "riepilogo":
+            attesa = 5000
+        app.after(attesa, lambda: (foto(f"{stato['tema']}_{tipo}_{val}"), app.after(200, passo)))
+    app.after(3000, passo)
 
 
 if __name__ == "__main__":
-    App().mainloop()
+    app = App()
+    if os.environ.get("DEVICEDESK_FOTO"):
+        giro_di_prova(app, os.environ["DEVICEDESK_FOTO"])
+    app.mainloop()

@@ -36,7 +36,7 @@ jobs:
           else { "NUOVA=false" >> $env:GITHUB_ENV; "La release v$env:VERSIONE esiste gia'" }
           exit 0
       - run: python -m pip install -r requisiti.txt pymobiledevice3
-      - run: python -m PyInstaller --noconfirm --onedir --windowed --name DeviceDesk --icon devicedesk.ico --add-data "devicedesk.ico;." --collect-data customtkinter --collect-all pillow_heif --collect-all pymobiledevice3 DeviceDesk.py
+      - run: python -m PyInstaller --noconfirm --onedir --windowed --name DeviceDesk --icon devicedesk.ico --add-data "devicedesk.ico;." --collect-data customtkinter --collect-all pillow_heif --collect-all pymobiledevice3 --hidden-import pystray._win32 DeviceDesk.py
       - run: choco install innosetup -y --no-progress
       - run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSIONE" installer\DeviceDesk.iss'
       - uses: actions/upload-artifact@v4

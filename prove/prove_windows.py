@@ -1,0 +1,196 @@
+"""Prove automatiche su Windows (eseguite da GitHub Actions su un PC Windows vero).
+
+Controllano le parti che dipendono da Windows: sensori, dischi, driver, avvio, volti, FFmpeg, scrcpy.
+Uso: python prove/prove_windows.py cartella_risultati
+"""
+
+import json
+import os
+import sys
+import tempfile
+import time
+import traceback
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+USCITA = sys.argv[1] if len(sys.argv) > 1 else "risultati"
+os.makedirs(USCITA, exist_ok=True)
+esiti = []
+
+
+def prova(nome):
+    def deco(fn):
+        inizio = time.time()
+        try:
+            dettaglio = fn()
+            esiti.append({"prova": nome, "esito": "OK", "dettaglio": dettaglio, "secondi": round(time.time() - inizio, 1)})
+            print(f"OK      {nome}: {dettaglio}")
+        except Exception as exc:
+            esiti.append({"prova": nome, "esito": "ERRORE", "dettaglio": f"{type(exc).__name__}: {exc}",
+                          "traccia": traceback.format_exc()})
+            print(f"ERRORE  {nome}: {exc}\n{traceback.format_exc()}")
+        return fn
+    return deco
+
+
+@prova("monitor: CPU, RAM, zone termiche")
+def _():
+    from core import monitor
+    zone = monitor.ZoneTermiche()
+    monitor.MONITOR.accendi()
+    time.sleep(6)
+    u = dict(monitor.MONITOR.ultimo)
+    monitor.MONITOR.spegni()
+    assert u.get("cpu") is not None and u.get("ram"), u
+    return {"cpu": u.get("cpu"), "ram": u.get("ram"), "pdh_ok": zone.ok, "zone": zone.leggi(), "nvidia": monitor.leggi_nvidia()}
+
+
+@prova("dischi: salute SMART")
+def _():
+    from core import dischi
+    d = dischi.leggi_dischi()
+    assert d and d[0].get("nome"), d
+    return [(x["nome"], x.get("tipo"), x.get("salute"), dischi.valuta_disco(x)[0], x.get("lettere")) for x in d]
+
+
+@prova("dischi: mappa spazio")
+def _():
+    from core import dischi
+    r = dischi.mappa_spazio(os.path.dirname(os.path.abspath(__file__)) + "\\..")
+    assert r["file"] > 10 and r["voci"], r
+    return {"totale": r["totale"], "file": r["file"], "prima": r["voci"][0][0]}
+
+
+@prova("driver: video, problemi, vecchi")
+def _():
+    from core import driver
+    d = driver.leggi()
+    assert set(d) >= {"video", "driver", "problemi"}
+    return {"video": [(v["nome"], v.get("versione"), v.get("mesi")) for v in d["video"]],
+            "driver": len(d["driver"]), "problemi": [(p["nome"], p["codice"]) for p in d["problemi"]][:5]}
+
+
+@prova("avvio: elenco e interruttore")
+def _():
+    import winreg
+    from core import avvio
+    with winreg.CreateKey(winreg.HKEY_CURRENT_USER, avvio.RUN) as k:
+        winreg.SetValueEx(k, "DeviceDeskProva", 0, winreg.REG_SZ, r'"C:\Windows\notepad.exe" /prova')
+    try:
+        voce = next(v for v in avvio.elenco() if v["nome"] == "DeviceDeskProva")
+        assert voce["attivo"] and voce["eseguibile"].lower().endswith("notepad.exe")
+        avvio.imposta(voce, False)
+        assert not next(v for v in avvio.elenco() if v["nome"] == "DeviceDeskProva")["attivo"]
+        avvio.imposta(voce, True)
+        assert next(v for v in avvio.elenco() if v["nome"] == "DeviceDeskProva")["attivo"]
+        return {"voci": len(avvio.elenco())}
+    finally:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, avvio.RUN, 0, winreg.KEY_SET_VALUE) as k:
+            winreg.DeleteValue(k, "DeviceDeskProva")
+        try:
+            with winreg.OpenKey(winreg.HKEY_CURRENT_USER, avvio.APPROVED + "\\Run", 0, winreg.KEY_SET_VALUE) as k:
+                winreg.DeleteValue(k, "DeviceDeskProva")
+        except OSError:
+            pass
+
+
+@prova("sottofondo: avvio con Windows")
+def _():
+    from core import sfondo
+    sfondo.imposta_avvio(True)
+    assert sfondo.avvio_attivo()
+    sfondo.imposta_avvio(False)
+    assert not sfondo.avvio_attivo()
+    return sfondo.comando_avvio()
+
+
+@prova("sottofondo: icona vicino all'orologio")
+def _():
+    from core import sfondo
+    ic = sfondo.Icona(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "devicedesk.ico"),
+                      lambda f: None, None, None, None)
+    attiva = ic.attiva
+    time.sleep(1)
+    notificata = ic.notifica("Prova", "Notifica di prova")
+    ic.chiudi()
+    assert attiva
+    return {"icona": attiva, "notifica": notificata}
+
+
+@prova("volti: modelli, rilevamento e raggruppamento")
+def _():
+    import numpy as np
+    from PIL import Image
+    from skimage import data
+    from core import volti
+    cartella = tempfile.mkdtemp()
+    a = os.path.join(cartella, "astronauta.jpg")
+    Image.fromarray(data.astronaut()).save(a)
+    b = os.path.join(cartella, "astronauta_specchio.jpg")
+    Image.fromarray(np.ascontiguousarray(data.astronaut()[:, ::-1])).save(b)
+    c = os.path.join(cartella, "caffe.jpg")
+    Image.fromarray(data.coffee()).save(c)
+    cache = volti.analizza([a, b, c], print)
+    n = {os.path.basename(p): len(cache[p]["volti"]) for p in (a, b, c)}
+    assert n["astronauta.jpg"] >= 1 and n["caffe.jpg"] == 0, n
+    gruppi = [g for g in volti.raggruppa(cache, [a, b, c]) if len(g["foto"]) >= 2]
+    assert gruppi and {a, b} <= gruppi[0]["foto"], [g["foto"] for g in gruppi]
+    return {"volti": n, "gruppi": len(gruppi)}
+
+
+@prova("converti: HEIC → JPG")
+def _():
+    import pillow_heif
+    from PIL import Image
+    from core import converti
+    pillow_heif.register_heif_opener()
+    d = tempfile.mkdtemp()
+    h = os.path.join(d, "IMG_0001.HEIC")
+    Image.new("RGB", (640, 480), "orange").save(h, format="HEIF")
+    out = converti.nome_uscita(h, None, ".jpg", d)
+    converti.heic_in_jpg(h, out)
+    assert Image.open(out).size == (640, 480)
+    return os.path.basename(out)
+
+
+@prova("converti: FFmpeg, compressione video")
+def _():
+    import subprocess
+    from core import converti, strumenti
+    if not strumenti.percorso_ffmpeg():
+        strumenti.scarica_ffmpeg(print)
+    d = tempfile.mkdtemp()
+    v = os.path.join(d, "video.mp4")
+    subprocess.run([strumenti.percorso_ffmpeg(), "-y", "-f", "lavfi", "-i", "testsrc=size=1280x720:rate=30:duration=8",
+                    "-c:v", "libx264", "-crf", "8", "-pix_fmt", "yuv420p", v], check=True, capture_output=True)
+    out = converti.nome_uscita(v, None, ".mp4", d)
+    nuovo = converti.comprimi_video(v, out, "h265", converti.ha_nvenc())
+    assert nuovo and nuovo < os.path.getsize(v), (nuovo, os.path.getsize(v))
+    return {"prima": os.path.getsize(v), "dopo": nuovo, "durata": converti.durata(out)}
+
+
+@prova("strumenti: scrcpy disponibile")
+def _():
+    from core import strumenti
+    url, ver = strumenti.url_scrcpy()
+    p = strumenti.scarica_scrcpy(print)
+    assert os.path.exists(p)
+    return {"versione": ver, "exe": p}
+
+
+@prova("foto: stessa cartella con Foto/anno/mese")
+def _():
+    from PIL import Image
+    from core import organizer
+    d = tempfile.mkdtemp()
+    os.makedirs(os.path.join(d, "Foto", "2024", "01 Gennaio"))
+    Image.new("RGB", (80, 80), "red").save(os.path.join(d, "Foto", "2024", "01 Gennaio", "a.jpg"))
+    ops = organizer.analizza(d, d, log=lambda *a: None)
+    assert len(ops) == 1, len(ops)
+    return len(ops)
+
+
+with open(os.path.join(USCITA, "prove.json"), "w", encoding="utf-8") as f:
+    json.dump(esiti, f, indent=2, ensure_ascii=False, default=str)
+errori = [e for e in esiti if e["esito"] != "OK"]
+print(f"\n{len(esiti) - len(errori)} prove riuscite, {len(errori)} fallite")
+sys.exit(1 if errori else 0)
