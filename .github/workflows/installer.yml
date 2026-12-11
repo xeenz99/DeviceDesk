@@ -1,7 +1,8 @@
 # Crea l'installer di DeviceDesk sui server di GitHub.
 # - A ogni modifica: installer di prova in "Artifacts".
-# - Quando si pubblica una versione (tag "v1.2.0"): crea la Release con l'installer allegato.
-#   DeviceDesk la vede da solo e propone l'aggiornamento.
+# - Quando su "main" arriva un numero di VERSIONE nuovo (core/versione.py), o un tag "v1.2.0":
+#   crea da sola la Release con l'installer allegato (autorizzato dal proprietario del progetto).
+#   DeviceDesk la vede e propone l'aggiornamento, che si installa solo dopo la conferma dell'utente.
 name: Installer DeviceDesk
 on:
   push:
@@ -25,6 +26,15 @@ jobs:
           else { $v = (Select-String -Path core/versione.py -Pattern 'VERSIONE = "(.+)"').Matches[0].Groups[1].Value }
           (Get-Content core/versione.py) -replace 'VERSIONE = ".*"', "VERSIONE = `"$v`"" -replace 'REPO = ".*"', "REPO = `"${{ github.repository }}`"" | Set-Content core/versione.py
           "VERSIONE=$v" >> $env:GITHUB_ENV
+      - name: Versione nuova?
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "v$env:VERSIONE" --repo "${{ github.repository }}" 2>$null | Out-Null
+          if ($LASTEXITCODE -ne 0) { "NUOVA=true" >> $env:GITHUB_ENV; "Nuova versione: $env:VERSIONE" }
+          else { "NUOVA=false" >> $env:GITHUB_ENV; "La release v$env:VERSIONE esiste gia'" }
+          exit 0
       - run: python -m pip install -r requisiti.txt pymobiledevice3
       - run: python -m PyInstaller --noconfirm --onedir --windowed --name DeviceDesk --icon devicedesk.ico --add-data "devicedesk.ico;." --collect-data customtkinter --collect-all pillow_heif --collect-all pymobiledevice3 DeviceDesk.py
       - run: choco install innosetup -y --no-progress
@@ -34,8 +44,11 @@ jobs:
           name: DeviceDesk-Installer
           path: dist/DeviceDesk_Setup_*.exe
       - name: Pubblica la Release
-        if: github.ref_type == 'tag'
+        if: env.NUOVA == 'true' && (github.ref_type == 'tag' || github.ref_name == 'main')
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ env.VERSIONE }}
+          name: DeviceDesk ${{ env.VERSIONE }}
+          target_commitish: ${{ github.sha }}
           files: dist/DeviceDesk_Setup_*.exe
           body_path: NOVITA.md
