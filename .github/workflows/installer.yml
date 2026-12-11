@@ -1,0 +1,41 @@
+# Crea l'installer di DeviceDesk sui server di GitHub.
+# - A ogni modifica: installer di prova in "Artifacts".
+# - Quando si pubblica una versione (tag "v1.2.0"): crea la Release con l'installer allegato.
+#   DeviceDesk la vede da solo e propone l'aggiornamento.
+name: Installer DeviceDesk
+on:
+  push:
+    branches: ["**"]
+    tags: ["v*"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Numero di versione
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") { $v = "${{ github.ref_name }}".TrimStart("v") }
+          else { $v = (Select-String -Path core/versione.py -Pattern 'VERSIONE = "(.+)"').Matches[0].Groups[1].Value }
+          (Get-Content core/versione.py) -replace 'VERSIONE = ".*"', "VERSIONE = `"$v`"" -replace 'REPO = ".*"', "REPO = `"${{ github.repository }}`"" | Set-Content core/versione.py
+          "VERSIONE=$v" >> $env:GITHUB_ENV
+      - run: python -m pip install -r requisiti.txt pymobiledevice3
+      - run: python -m PyInstaller --noconfirm --onedir --windowed --name DeviceDesk --icon devicedesk.ico --add-data "devicedesk.ico;." --collect-data customtkinter --collect-all pillow_heif --collect-all pymobiledevice3 DeviceDesk.py
+      - run: choco install innosetup -y --no-progress
+      - run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSIONE" installer\DeviceDesk.iss'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DeviceDesk-Installer
+          path: dist/DeviceDesk_Setup_*.exe
+      - name: Pubblica la Release
+        if: github.ref_type == 'tag'
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/DeviceDesk_Setup_*.exe
+          body_path: NOVITA.md

@@ -1,0 +1,4 @@
+customtkinter>=5.2
+pillow>=10.0
+pillow-heif>=0.18
+pyinstaller>=6.10
