@@ -1,7 +1,7 @@
 ; Installer di DeviceDesk (Inno Setup 6)
 #define AppName "DeviceDesk"
 #ifndef AppVersion
-  #define AppVersion "1.1.0"
+  #define AppVersion "1.1.1"
 #endif
 
 [Setup]

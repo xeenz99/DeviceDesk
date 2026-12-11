@@ -1,4 +1,1 @@
-- Nuova sezione «Questo PC»: diagnostica di Windows con voto, controlli e azioni rapide.
-- Nuova sezione «Gaming»: ottimizzazioni sicure e reversibili.
-- Sincronizzazione PC → telefono anche via Wi-Fi, senza doppioni.
-- Aggiornamenti automatici.
+- Foto: risolto «0 file analizzati» quando la cartella delle foto e la cartella finale sono la stessa (le foto già ordinate in Foto/anno/mese venivano saltate).

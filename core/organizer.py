@@ -281,9 +281,15 @@ def analizza(sorgente, destinazione, secondi_minimi=3, soglia_simili=5, log=prin
     cerca = set(TUTTE if cerca is None else cerca)
     log("Cerco foto e video…")
     file = []
-    escludi = {os.path.abspath(os.path.join(destinazione, x)) for x in ("Foto", "Screenshot", CARTELLA_CONTROLLO)}
+    # Se la cartella finale è dentro quella da analizzare, salto le cartelle già ordinate da DeviceDesk.
+    # Se invece è la STESSA cartella, analizzo tutto: altrimenti le foto già ordinate in «Foto/anno/mese»
+    # verrebbero ignorate e l'analisi troverebbe 0 file.
+    stessa = os.path.normcase(os.path.abspath(sorgente)) == os.path.normcase(os.path.abspath(destinazione))
+    escludi = set() if stessa else {os.path.normcase(os.path.abspath(os.path.join(destinazione, x)))
+                                    for x in ("Foto", "Screenshot", CARTELLA_CONTROLLO)}
     for radice, cartelle, nomi in os.walk(sorgente):
-        cartelle[:] = [c for c in cartelle if os.path.abspath(os.path.join(radice, c)) not in escludi]
+        cartelle[:] = [c for c in cartelle if os.path.normcase(os.path.abspath(os.path.join(radice, c))) not in escludi
+                       and not c.startswith(".")]
         for n in nomi:
             t = tipo_file(n)
             if t:
