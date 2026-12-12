@@ -1,9 +1,19 @@
-**Due programmi in uno**
-- DeviceDesk (blu): PC, telefoni, foto e riparazioni.
-- DeviceDesk Cinema (arancione): film, serie e anime. Si passa dall'uno all'altro con l'interruttore in cima alla barra laterale.
+**Tutto in italiano**
+- Con una chiave TMDB gratuita (Cinema › Consigliati) trame, titoli e generi arrivano in italiano. I nomi degli episodi possono usare il titolo italiano.
+- Consigliati divisi in Serie TV, Anime e Film, in base a quello che guardi.
 
-**DeviceDesk Cinema**
-- Libreria: serie TV, anime e film con locandina, trama, voto, stato e prossimo episodio. Per ogni stagione vedi gli episodi che hai, quelli che mancano e quelli in arrivo.
-- Uscite: episodi usciti di recente che non hai e quelli annunciati. Notifica automatica quando esce qualcosa.
-- Consigliati: serie in onda adesso con i generi che guardi e un buon voto.
-- Al telefono: la vecchia «Sincronizza». Gli anime vanno in una cartella «Anime» a parte.
+**Rinomina più sicura**
+- Si rinomina solo quello che è verificato online (serie, stagione ed episodio). Il resto resta com'è finché non lo confermi tu.
+- Anteprima nomi con spunte per ogni file, nome della serie modificabile e «Annulla il riordino».
+- Le tue correzioni vengono ricordate.
+
+**Trasferimento più veloce**
+- Se il telefono è collegato sia col cavo sia in Wi-Fi, la copia usa le due strade insieme.
+- I file già copiati vengono solo rinominati, senza ricopiarli.
+
+**TV e streaming (Cinema › TV e streaming)**
+- Prepara Jellyfin sul PC in pochi passi: installazione, librerie Serie TV / Anime / Film e utente per la TV.
+- Risveglio del PC dalla rete e riposo automatico; il PC resta sveglio mentre guardi.
+
+**Correzioni**
+- Le prove che dipendono da server esterni non danno più falsi errori.
