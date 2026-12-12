@@ -22,7 +22,8 @@ from ui.impostazioni import PaginaImpostazioni
 from ui.miniature import Miniature
 from ui.pagine_foto import PaginaCerca, PaginaConverti
 from ui.pagine_pc import PaginaRiepilogo, VistaAvvio, VistaDischi, VistaDriver, VistaSpazio, VistaTemperature
-from ui.pagine_media import PaginaConsigliati, PaginaLibreria, PaginaUscite, avvia_controllo_uscite
+from ui.pagine_media import (PaginaConsigliati, PaginaLibreria, PaginaStreaming, PaginaUscite, avvia_controllo_uscite,
+                              avvia_guardiano_streaming)
 from ui.pagine_riparazioni import PaginaRiparazioni, PaginaUsato, VistaAvanzata, VistaStress
 from ui.pagine_telefono import VistaBackup, VistaPulizia
 from ui.sincronizza_ui import FinestraAnteprima, FinestraCartelleTel
@@ -1904,7 +1905,7 @@ NAVIGAZIONE = [
 # la seconda parte del programma: film e serie TV, separata dagli strumenti
 NAVIGAZIONE_MEDIA = [
     (None, [("libreria", "📚", "Libreria"), ("uscite", "📅", "Uscite"), ("consigliati", "✨", "Consigliati")]),
-    ("Telefono", [("sincronizza", "📲", "Al telefono")]),
+    ("Guarda", [("streaming", "📺", "TV e streaming"), ("sincronizza", "📲", "Al telefono")]),
 ]
 MODI = {m: (PROGRAMMI[m]["etichetta"], PROGRAMMI[m]["icona"], nav)
         for m, nav in (("strumenti", NAVIGAZIONE), ("media", NAVIGAZIONE_MEDIA))}
@@ -1923,7 +1924,8 @@ SOLO = _solo() if _solo() in MODI else ""
 PAGINE = {"riepilogo": PaginaRiepilogo, "pc": PaginaPC, "gaming": PaginaGaming, "telefoni": PaginaTelefoni,
           "ottimizza": PaginaOttimizza, "foto": PaginaFoto, "sincronizza": PaginaSincronizza, "cerca": PaginaCerca,
           "converti": PaginaConverti, "impostazioni": PaginaImpostazioni, "riparazioni": PaginaRiparazioni,
-          "usato": PaginaUsato, "libreria": PaginaLibreria, "uscite": PaginaUscite, "consigliati": PaginaConsigliati}
+          "usato": PaginaUsato, "libreria": PaginaLibreria, "uscite": PaginaUscite, "consigliati": PaginaConsigliati,
+          "streaming": PaginaStreaming}
 
 
 class Pagine(dict):
@@ -2065,6 +2067,7 @@ class App(ctk.CTk):
         self.after(5000, self.controlla_aggiornamenti)
         self.after(60_000, self._controlli_periodici)
         avvia_controllo_uscite(self)
+        avvia_guardiano_streaming(self)
 
     # ---------------------------------------------------------------- barra laterale
     def _voce(self, master, chiave, icona, testo, side=None):
@@ -2345,7 +2348,8 @@ def giro_di_prova(app, cartella):
     for tema_nome in () if passi else ("Scuro", "Chiaro"):
         passi.append(("tema", tema_nome))
         for chiave in ["riepilogo", "pc", "gaming", "telefoni", "ottimizza", "sincronizza", "foto", "cerca",
-                       "converti", "riparazioni", "usato", "libreria", "uscite", "consigliati", "impostazioni"]:
+                       "converti", "riparazioni", "usato", "libreria", "uscite", "consigliati", "streaming",
+                       "impostazioni"]:
             passi.append(("pagina", chiave))
             if chiave == "pc" and tema_nome == "Scuro":
                 for s in ("Temperature", "Dischi", "Avvio", "Driver", "Spazio", "Stress test", "Diagnosi"):

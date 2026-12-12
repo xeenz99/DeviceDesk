@@ -544,3 +544,167 @@ def avvia_controllo_uscite(app, primo=120_000, ogni=6 * 3600 * 1000):
             threading.Thread(target=lavora, daemon=True).start()
         app.after(ogni, controlla)
     app.after(primo, controlla)
+
+
+# =========================================================================== TV e streaming
+class PaginaStreaming(ctk.CTkFrame):
+    """Jellyfin sul PC, app sulla TV, risveglio dal riposo e PC sveglio mentre si guarda."""
+
+    def __init__(self, master, app):
+        super().__init__(master, fg_color="transparent")
+        self.app = app
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(1, weight=1)
+        testa = intestazione(self, "TV e streaming", "Guarda la tua libreria sulla TV. Il PC può stare a riposo: "
+                                                    "quando apri Jellyfin sulla TV si sveglia da solo.")
+        testa.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        bottone_c(testa.azioni, "⟳  Ricontrolla", self.controlla, primario=False, width=130).pack(side="right")
+        self.area = ctk.CTkScrollableFrame(self, fg_color="transparent", scrollbar_button_color=LINE2)
+        self.area.grid(row=1, column=0, sticky="nsew")
+        self.area.grid_columnconfigure(0, weight=1)
+        self.controlla()
+
+    def _passo(self, r, numero, titolo, stato, colore, testo, pulsanti=()):
+        f = card(self.area, corner_radius=12)
+        f.grid(row=r, column=0, sticky="ew", pady=4)
+        f.grid_columnconfigure(1, weight=1)
+        ctk.CTkLabel(f, text=str(numero), width=34, height=34, corner_radius=17, fg_color=tema.tinta(colore, .2),
+                     text_color=colore, font=font(15, True)).grid(row=0, column=0, rowspan=2, padx=14, pady=12, sticky="n")
+        riga = ctk.CTkFrame(f, fg_color="transparent")
+        riga.grid(row=0, column=1, sticky="ew", pady=(12, 0))
+        etichetta(riga, titolo, TXT, 15, True).pack(side="left")
+        pillola(riga, stato, colore).pack(side="left", padx=10)
+        etichetta(f, testo, DIM, 12, anchor="w", justify="left", wraplength=880).grid(row=1, column=1, sticky="w",
+                                                                                       pady=(2, 12))
+        if pulsanti:
+            az = ctk.CTkFrame(f, fg_color="transparent")
+            az.grid(row=0, column=2, rowspan=2, padx=12)
+            for testo_b, cmd, primario in pulsanti:
+                bottone_c(az, testo_b, cmd, primario=primario, width=200).pack(pady=2)
+        return f
+
+    def controlla(self):
+        svuota(self.area)
+        vuoto(self.area, "📺", "Controllo PC, Jellyfin e scheda di rete…", "").grid(row=0, column=0, pady=60)
+        from core import streaming
+
+        def lavora():
+            stato = {"installato": bool(streaming.percorso_jellyfin()), "info": streaming.in_esecuzione(),
+                     "scheda": streaming.scheda_di_rete(), "riposo": streaming.stati_riposo(),
+                     "ip": streaming.ip_locale()}
+            self.after(0, lambda: self._mostra(stato))
+        threading.Thread(target=lavora, daemon=True).start()
+
+    def _mostra(self, st):
+        from core import streaming
+        if not self.winfo_exists():
+            return
+        svuota(self.area)
+        imp = impostazioni.carica()
+        info = st["info"]
+        indirizzo = f"http://{st['ip']}:{streaming.PORTA}"
+        # 1. server
+        if info and info.get("StartupWizardCompleted") and imp.get("jellyfin_token"):
+            self._passo(0, 1, "Jellyfin sul PC", "pronto", ACC,
+                        f"Server attivo all'indirizzo {indirizzo}  ·  utente «{imp.get('jellyfin_utente')}»  ·  password "
+                        f"«{imp.get('jellyfin_password', '—')}»\nLibrerie: Serie TV, Anime e Film dalla cartella "
+                        f"{cartella_media()}. Le aggiorno da solo quando aggiungi file.",
+                        [("Apri Jellyfin", lambda: webbrowser.open(indirizzo), False),
+                         ("Aggiorna librerie", streaming.aggiorna_librerie, False)])
+        else:
+            testo = ("Jellyfin è installato ma non configurato." if st["installato"] else
+                     "Installo Jellyfin (gratuito) e lo configuro in italiano con le tue cartelle Serie TV, Anime e Film. "
+                     "Windows chiederà una conferma come amministratore.")
+            self._passo(0, 1, "Jellyfin sul PC", "da fare", WARN, testo,
+                        [("Installa e configura", self.prepara, True)])
+        # 2. TV
+        self._passo(1, 2, "App sulla TV Samsung", "sulla TV", CINEMA,
+                    "Sulla TV: Home › App › cerca «Jellyfin» › Installa. Aprila: il server «PC di casa» compare da solo "
+                    f"(se no scrivi {indirizzo}). Entra con l'utente e la password del passo 1.")
+        # 3. risveglio
+        sc = st["scheda"]
+        if not sc:
+            self._passo(2, 3, "Risveglio dal riposo", "nessun cavo", BAD,
+                        "Non trovo una scheda di rete collegata col cavo: il risveglio dalla TV funziona solo via cavo.")
+        else:
+            attivo = sc.get("wol_pattern") == "Enabled" and sc.get("sveglia_attiva")
+            testo = (f"Scheda: {sc.get('descrizione')} ({sc.get('velocita')})  ·  MAC {sc.get('mac')}\n"
+                     + ("La TV sveglierà il PC quando apri Jellyfin. " if attivo else
+                        "Va attivato il risveglio dalla rete su questa scheda. ")
+                     + "Nel BIOS deve essere attiva l'opzione «Power On by PCI-E» / «Wake on PCIe» (a volte «ErP» va "
+                       "disattivato)." + ("\nAttenzione: è una scheda USB, il risveglio dipende dalla porta USB."
+                                          if sc.get("usb") else ""))
+            if "S0" in st["riposo"] and "S3" not in st["riposo"]:
+                testo += "\nQuesto PC usa il «Modern Standby»: a riposo resta collegato alla rete e risponde da solo."
+            self._passo(2, 3, "Risveglio dal riposo", "attivo" if attivo else "da attivare", ACC if attivo else WARN, testo,
+                        [] if attivo else [("Attiva il risveglio", self.prepara, True)])
+        # 4. riposo e sveglio durante la visione
+        f = self._passo(3, 4, "Riposo automatico", "consigliato", CINEMA,
+                        "Il PC va a riposo da solo dopo un po' che non lo usi, e DeviceDesk lo tiene sveglio finché stai "
+                        "guardando qualcosa sulla TV.")
+        riga = ctk.CTkFrame(f, fg_color="transparent")
+        riga.grid(row=2, column=1, sticky="w", pady=(0, 12))
+        etichetta(riga, "Riposo dopo", DIM, 12).pack(side="left")
+        scelta = ctk.CTkSegmentedButton(riga, values=["15 min", "30 min", "60 min", "Mai"], height=28, font=font(12, True),
+                                        selected_color=CINEMA, selected_hover_color=CINEMA_H, fg_color=CARD2,
+                                        unselected_color=CARD2, text_color=TXT,
+                                        command=lambda v: (streaming.imposta_riposo(0 if v == "Mai" else int(v.split()[0])),
+                                                           impostazioni.imposta("riposo_min", v),
+                                                           self.app.stato(f"Riposo automatico: {v}")))
+        scelta.pack(side="left", padx=8)
+        scelta.set(imp.get("riposo_min", "30 min"))
+        sveglio = ctk.BooleanVar(value=imp.get("sveglio_streaming", True))
+        ctk.CTkCheckBox(riga, text="Tienilo sveglio mentre guardo", variable=sveglio, fg_color=CINEMA,
+                        hover_color=CINEMA_H, border_color=LINE2, text_color=TXT, font=font(12),
+                        command=lambda: impostazioni.imposta("sveglio_streaming", sveglio.get())).pack(side="left", padx=16)
+        # 5. riserva
+        mac = (sc or {}).get("mac", "")
+        self._passo(4, 5, "Se il PC non si sveglia", "riserva", DIM,
+                    "Le serie sono anche sul S24 Ultra (sezione «Al telefono»). Per svegliare il PC dal telefono installa "
+                    f"un'app «Wake On LAN» dal Play Store e inserisci il MAC {mac or '(collega il cavo)'}: un tocco e il "
+                    "PC si accende.")
+
+    def prepara(self):
+        from core import streaming
+        cart = cartella_media()
+        if not cart or not os.path.isdir(cart):
+            return messagebox.showinfo(APP, "Scegli prima la cartella dei film e delle serie (pagina Libreria).")
+        self.app.stato("Preparo Jellyfin e il risveglio dalla rete…")
+
+        def lavora():
+            try:
+                installer = None
+                if not streaming.percorso_jellyfin():
+                    installer = streaming.scarica_installer(self.app.stato)
+                sc = streaming.scheda_di_rete()
+                self.app.stato("Windows ti chiede la conferma come amministratore…")
+                esito = streaming.esegui_come_amministratore(
+                    streaming.script_preparazione(installer, sc.get("nome") if sc else None))
+                logging.info("preparazione streaming: %s", esito)
+                self.app.stato("Avvio Jellyfin…")
+                if not streaming.avvia_server():
+                    raise RuntimeError("Jellyfin non parte: riavvia il PC e premi «Ricontrolla».")
+                streaming.configura(cart, self.app.stato)
+                self.app.notifica("TV e streaming pronto", "Ora installa l'app Jellyfin sulla TV.")
+            except Exception as exc:
+                logging.exception("prepara streaming")
+                self.app.stato(f"Non completato: {exc}")
+            finally:
+                self.after(0, self.controlla)
+        threading.Thread(target=lavora, daemon=True).start()
+
+
+def avvia_guardiano_streaming(app):
+    """Ogni minuto: se si sta guardando qualcosa da Jellyfin, il PC non va a riposo."""
+    from core import streaming
+    stato = {"sveglio": False}
+
+    def controlla():
+        def lavora():
+            guardando = impostazioni.carica().get("sveglio_streaming", True) and streaming.sta_guardando()
+            if guardando != stato["sveglio"]:
+                stato["sveglio"] = guardando
+                app.after(0, lambda: streaming.tieni_sveglio(guardando))   # va chiamato dal thread principale
+        threading.Thread(target=lavora, daemon=True).start()
+        app.after(60_000, controlla)
+    app.after(30_000, controlla)

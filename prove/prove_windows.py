@@ -300,6 +300,23 @@ def _():
     return stati
 
 
+@prova("TV e streaming: installa e configura Jellyfin, librerie, scheda di rete")
+def _():
+    from core import impostazioni, streaming
+    os.environ.setdefault("LOCALAPPDATA", tempfile.mkdtemp())
+    installer = None if streaming.percorso_jellyfin() else streaming.scarica_installer()
+    esito = streaming.esegui_come_amministratore(streaming.script_preparazione(installer, None))
+    assert streaming.percorso_jellyfin(), f"Jellyfin non installato: {esito}"
+    assert streaming.avvia_server(), "Jellyfin non parte"
+    cart = tempfile.mkdtemp()
+    cred = streaming.configura(cart, print)
+    nomi = [v["Name"] for v in streaming._richiesta("GET", "/Library/VirtualFolders", token=cred["token"])]
+    assert {"Serie TV", "Anime", "Film"} <= set(nomi), nomi
+    assert streaming.sta_guardando() is False
+    return {"esito": esito, "librerie": nomi, "scheda": streaming.scheda_di_rete(), "riposo": streaming.stati_riposo(),
+            "versione": streaming.in_esecuzione().get("Version")}
+
+
 with open(os.path.join(USCITA, "prove.json"), "w", encoding="utf-8") as f:
     json.dump(esiti, f, indent=2, ensure_ascii=False, default=str)
 errori = [e for e in esiti if e["esito"] != "OK"]
