@@ -1938,7 +1938,9 @@ def giro_di_prova(app, cartella):
             errori.flush()
     app.report_callback_exception = segnala
     passi = []
-    for tema_nome in ("Scuro", "Chiaro"):
+    if os.environ.get("DEVICEDESK_FOTO_RAPIDO"):   # controllo veloce dell'installer: apre qualche pagina ed esce
+        passi = [("pagina", k) for k in ("riepilogo", "pc", "telefoni", "foto", "cerca", "converti", "impostazioni")]
+    for tema_nome in () if passi else ("Scuro", "Chiaro"):
         passi.append(("tema", tema_nome))
         for chiave in ["riepilogo", "pc", "gaming", "telefoni", "ottimizza", "sincronizza", "foto", "cerca",
                        "converti", "impostazioni"]:
@@ -1948,7 +1950,7 @@ def giro_di_prova(app, cartella):
                     passi.append(("scheda", s))
             if chiave == "telefoni" and tema_nome == "Scuro":
                 passi += [("vista", "backup"), ("vista", "pulizia"), ("vista", "diagnosi")]
-    passi += [("tema", "Scuro"), ("analisi_foto", None), ("scheda_foto", "Video_brevi"),
+    passi += [] if os.environ.get("DEVICEDESK_FOTO_RAPIDO") else [("tema", "Scuro"), ("analisi_foto", None), ("scheda_foto", "Video_brevi"),
               ("scheda_foto", "Scure_o_vuote"), ("scheda_foto", "Foto_simili"), ("pagina", "riepilogo"),
               ("massimizza", None), ("massimizza", None), ("diagnosi", None)]
     stato = {"i": 0, "n": 0, "tema": "Scuro"}

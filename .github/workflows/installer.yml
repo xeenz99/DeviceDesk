@@ -37,6 +37,19 @@ jobs:
           exit 0
       - run: python -m pip install -r requisiti.txt pymobiledevice3
       - run: python -m PyInstaller --noconfirm --onedir --windowed --name DeviceDesk --icon devicedesk.ico --add-data "devicedesk.ico;." --collect-data customtkinter --collect-all pillow_heif --collect-all pymobiledevice3 --hidden-import pystray._win32 DeviceDesk.py
+      - name: Il programma compilato si apre?
+        shell: pwsh
+        env:
+          DEVICEDESK_FOTO: ${{ runner.temp }}\controllo
+          DEVICEDESK_FOTO_RAPIDO: "1"
+        run: |
+          $p = Start-Process dist\DeviceDesk\DeviceDesk.exe -PassThru
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw "DeviceDesk.exe non si è chiuso da solo" }
+          $foto = @(Get-ChildItem "$env:DEVICEDESK_FOTO\*.png" -ErrorAction SilentlyContinue)
+          $err = Get-Content "$env:DEVICEDESK_FOTO\errori.txt" -Raw -ErrorAction SilentlyContinue
+          "schermate: $($foto.Count)"; $err
+          if ($foto.Count -lt 7) { throw "il programma compilato non ha aperto tutte le pagine" }
+          if ($err) { throw "errori nel programma compilato" }
       - run: choco install innosetup -y --no-progress
       - run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:VERSIONE" installer\DeviceDesk.iss'
       - uses: actions/upload-artifact@v4
