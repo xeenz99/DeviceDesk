@@ -14,7 +14,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from core import android, catalogo
+from core import android, catalogo, impostazioni, tmdb
 from core.sincronizza import elenco_locale
 
 API = "https://api.tvmaze.com"
@@ -99,8 +99,21 @@ def _ottieni(cache, chiave_cache, percorso, durata=DURATA_CACHE, forza=False):
     return dati
 
 
+def italiano():
+    """Testi e nomi in italiano: servono la chiave TMDB e l'opzione accesa (di base è accesa)."""
+    return tmdb.attivo() and impostazioni.carica().get("nomi_italiani", True)
+
+
 def scheda_serie(nome, cache, forza=False):
-    """Dati della serie con tutti gli episodi. None se non trovata o senza internet e senza cache."""
+    """Dati della serie con tutti gli episodi. None se non trovata o senza internet e senza cache.
+    Con la chiave TMDB i testi sono in italiano; altrimenti TVmaze (in inglese)."""
+    if tmdb.attivo():
+        try:
+            sc = tmdb.scheda_serie(nome)
+            if sc:
+                return sc
+        except RuntimeError:   # chiave non valida: si continua con TVmaze
+            pass
     q = urllib.parse.quote(nome)
     return _ottieni(cache, f"serie:{catalogo.chiave(nome)}", f"/singlesearch/shows?q={q}&embed[]=episodes"
                                                              f"&embed[]=nextepisode", forza=forza)
@@ -152,12 +165,14 @@ def info(scheda):
     prossimo = ((scheda.get("_embedded") or {}).get("nextepisode")) or {}
     rating = (scheda.get("rating") or {}).get("average")
     rete = (scheda.get("network") or scheda.get("webChannel") or {}).get("name", "")
-    return {"id": scheda.get("id"), "nome": scheda.get("name", ""), "stato": {"Running": "In corso", "Ended": "Conclusa",
+    return {"id": scheda.get("id"), "nome": scheda.get("name", ""), "stato": scheda.get("stato_it") or {
+        "Running": "In corso", "Ended": "Conclusa",
             "To Be Determined": "In attesa di rinnovo", "In Development": "In sviluppo"}.get(scheda.get("status"),
                                                                                             scheda.get("status", "")),
             "generi": scheda.get("genres") or [], "voto": rating, "rete": rete, "anno": (scheda.get("premiered") or "")[:4],
             "trama": _testo(scheda.get("summary"))[:600], "immagine": (scheda.get("image") or {}).get("medium"),
             "url": scheda.get("url"), "tipo": scheda.get("type", ""), "lingua": scheda.get("language", ""),
+            "anime": bool(scheda.get("anime")), "fonte": "tmdb" if scheda.get("stato_it") is not None else "tvmaze",
             "prossimo": (prossimo.get("season"), prossimo.get("number"), prossimo.get("name", ""),
                          _data(prossimo.get("airdate"))) if prossimo else None}
 
@@ -176,11 +191,22 @@ def analizza_libreria(cartella, avanzamento=None, forza=False):
         mancanti = sum(len(v["mancano"]) for st, v in conf.items() if v["hai"])
         stagioni_assenti = [st for st, v in conf.items() if not v["hai"] and v["totale"]]
         inf = info(sc)
-        anime = nome in libreria.anime or "Anime" in inf.get("generi", []) or (
+        anime = nome in libreria.anime or inf.get("anime") or "Anime" in inf.get("generi", []) or (
             inf.get("tipo") == "Animation" and inf.get("lingua") == "Japanese")
         out.append({"nome": nome, "locale": stagioni, "info": inf, "stagioni": conf, "mancanti": mancanti,
                     "stagioni_assenti": stagioni_assenti, "trovata": sc is not None, "anime": anime})
     _salva_cache(cache)
+    if tmdb.attivo():   # titoli italiani dei film
+        film_it = []
+        for titolo, anno, percorso in film:
+            try:
+                f = tmdb.cerca_film(titolo, anno)
+            except RuntimeError:
+                f = None
+            film_it.append((f["titolo"] if f else titolo, anno, percorso, f))
+        film = [(t, a, p) for t, a, p, _ in film_it]
+        analizza_libreria.film_info = {p: f for _, _, p, f in film_it if f}
+        tmdb.salva_cache()
     return out, film
 
 
@@ -200,6 +226,29 @@ def uscite(analisi, giorni_passati=14, oggi=None):
 
 
 # --------------------------------------------------------------------------- consigli
+def consigliati_divisi(analisi, film=(), forza=False):
+    """{"serie": [...], "anime": [...], "film": [...]} di schede da mostrare.
+    Con TMDB: consigli veri e in italiano. Senza: serie in onda con i tuoi generi (TVmaze, in inglese)."""
+    if tmdb.attivo():
+        try:
+            ids_serie = [s["info"]["id"] for s in analisi if s["info"].get("fonte") == "tmdb" and s["info"].get("id")]
+            info_film = getattr(analizza_libreria, "film_info", {})
+            ids_film = [f["id"] for f in info_film.values()]
+            visti = {("tv", i) for i in ids_serie} | {("movie", i) for i in ids_film}
+            out = tmdb.consigli(ids_serie, ids_film, visti)
+            tmdb.salva_cache()
+            return out
+        except RuntimeError:
+            pass
+    out = {"serie": [], "anime": [], "film": []}
+    for c in consigliati(analisi, forza=forza):
+        i = c["info"]
+        voce = {"nome": i["nome"], "anno": i.get("anno"), "trama": i.get("trama", ""), "immagine": i.get("immagine"),
+                "voto": i.get("voto"), "url": i.get("url"), "stato": i.get("stato"), "perche": c["perche"]}
+        out["anime" if "Anime" in i.get("generi", []) else "serie"].append(voce)
+    return out
+
+
 def consigliati(analisi, quanti=24, forza=False):
     """Serie simili a quelle che hai: stessi generi, buon voto, ancora in corso o recenti.
     Candidati: le serie in onda in questi giorni (TVmaze) più quelle collegate per genere."""
@@ -328,22 +377,37 @@ def verifica_nomi(cartella, percorsi=None, titoli=True, forza=False):
             ep_online = _episodi_online(sc)
             if sc is None:
                 voce.update(stato=CONTROLLARE, motivo="serie non trovata online: controlla il nome")
-            elif catalogo.chiave(sc.get("name", "")) != catalogo.chiave(serie) and \
-                    not catalogo.chiave(sc.get("name", "")).startswith(catalogo.chiave(serie)):
+            elif not any(catalogo.chiave(n) == catalogo.chiave(serie) or (n and catalogo.chiave(n).startswith(
+                    catalogo.chiave(serie))) for n in [sc.get("name", "")] + [x.get("name", "") for x in sc.get("akas") or []
+                                                                               if isinstance(x, dict)]) \
+                    and not (sc.get("stato_it") is not None):
                 voce.update(stato=CONTROLLARE, motivo=f"online il nome più vicino è «{sc.get('name')}»")
             elif st not in ep_online:
                 voce.update(stato=CONTROLLARE, motivo=f"online la serie non ha la stagione {st}")
             elif any(n not in ep_online[st] for n in range(primo, ultimo + 1)):
                 voce.update(stato=CONTROLLARE, motivo=f"la stagione {st} online ha {len(ep_online[st])} episodi: "
                                                       f"E{ultimo:02d} non esiste")
+            if sc is not None and italiano() and voce["stato"] == SICURO:
+                voce["nuovo"] = _nome_italiano(nuovo, a, sc, st, primo, ultimo, titoli)
+                voce["serie"] = catalogo._sicuro(sc.get("name") or serie)
         elif a["tipo"] == "film":
             voce.update(serie="Film")
+            if italiano():
+                try:
+                    f = tmdb.cerca_film(a["titolo"], a["anno"])
+                except RuntimeError:
+                    f = None
+                if f and f["titolo"]:
+                    nome = catalogo._sicuro(f"{f['titolo']} ({a['anno']})") + (f".{a['lingua']}" if a.get("lingua")
+                                                                                 else "")
+                    voce["nuovo"] = f"{catalogo.CARTELLA_FILM}/{nome}{a['est']}"
         if sorgente in corr["conferma"] and voce["stato"] == CONTROLLARE:
             voce.update(stato=SICURO, motivo="confermato da te")
         if sorgente in corr["escludi"]:
             voce.update(stato=ESCLUSO, motivo="lasciato com'è per tua scelta")
         voci.append(voce)
     _salva_cache(cache)
+    tmdb.salva_cache()
     # i sottotitoli seguono il loro video
     per_base = {os.path.splitext(v["nuovo"])[0].lower(): v["stato"] for v in voci if not v["sottotitolo"]}
     for v in voci:
@@ -353,6 +417,28 @@ def verifica_nomi(cartella, percorsi=None, titoli=True, forza=False):
             if base in per_base and v["stato"] != ESCLUSO:
                 v["stato"] = per_base[base]
     return voci
+
+
+def _nome_italiano(nuovo, a, sc, st, primo, ultimo, titoli):
+    """Stesso percorso, ma con il nome italiano della serie e il titolo italiano dell'episodio (se c'è)."""
+    serie = catalogo._sicuro(sc.get("name") or "")
+    if not serie:
+        return nuovo
+    radice = nuovo.split("/", 1)[0]
+    if sc.get("anime"):
+        radice = catalogo.CARTELLA_ANIME
+    titolo = ""
+    if titoli:
+        for e in (sc.get("_embedded") or {}).get("episodes") or []:
+            if e.get("season") == st and e.get("number") == primo and e.get("name"):
+                titolo = e["name"]
+                break
+        titolo = titolo or a.get("titolo", "")
+    codice = f"S{st:02d}E{primo:02d}" + (f"-E{ultimo:02d}" if ultimo != primo else "")
+    nome = catalogo._sicuro(f"{serie} - {codice}" + (f" - {titolo}" if titolo else ""))
+    if a.get("lingua"):
+        nome += f".{a['lingua']}"
+    return f"{radice}/{serie}/Stagione {st:02d}/{nome}{a['est']}"
 
 
 def mappa_sicura(cartella, percorsi, titoli=True):

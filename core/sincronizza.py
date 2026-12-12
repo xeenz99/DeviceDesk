@@ -6,6 +6,7 @@
 - Facoltativo: toglie dal telefono i file che non ci sono più sul PC (solo nella cartella sincronizzata).
 """
 
+import collections
 import json
 import os
 import posixpath
@@ -140,7 +141,7 @@ def _push(seriale, locale, remoto, timeout):
 
 
 def sincronizza(seriale, cartella_pc, cartella_tel, specchio=False, log=print, avanzamento=None, stop=None,
-                controlla_altrove=True, ordina=False, titoli=True, ordina_pc=False, online=True):
+                controlla_altrove=True, ordina=False, titoli=True, ordina_pc=False, online=True, seriali_extra=None):
     """Esegue la sincronizzazione. avanzamento(dict) riceve: file, n, tot_file, byte, tot_byte, velocita.
     ordina=True: serie TV e film vengono rinominati e messi in cartelle (Serie TV/Nome/Stagione 01/…) sul telefono."""
     stop = stop or threading.Event()
@@ -209,44 +210,88 @@ def sincronizza(seriale, cartella_pc, cartella_tel, specchio=False, log=print, a
     log(f"Da copiare: {len(da_copiare)} file ({tot_byte / 1024**3:.2f} GB)"
         + (f" · da togliere: {len(da_togliere)}" if da_togliere else ""))
     fatti_byte, copiati, inizio = 0, 0, time.time()
+    # stesso telefono collegato sia via cavo sia via Wi-Fi: due copie alla volta, una per strada
+    strade = [seriale] + [s for s in (seriali_extra or []) if s and s != seriale]
+    if len(strade) > 1:
+        log(f"Uso insieme cavo e Wi-Fi: {len(strade)} copie alla volta.")
+    coda = collections.deque(sorted(da_copiare, key=lambda r: -locali[r][0]))   # prima i più grandi
+    blocco = threading.Lock()
+    in_corso = {}            # rel -> (strada, percorso .part sul telefono)
+    per_strada = {s: 0 for s in strade}
+    tutti_finiti = threading.Event()
 
-    for i, rel in enumerate(da_copiare, 1):
-        if stop.is_set():
-            log("Sincronizzazione interrotta: alla prossima riprende da qui.")
-            break
-        dim, locale = locali[rel]
-        finale = f"{cartella_tel}/{rel}"
-        temp = finale + ".part"
-        android.shell(f"mkdir -p {q(posixpath.dirname(finale))}", seriale)
+    def osserva():
+        while not tutti_finiti.wait(1.0):
+            with blocco:
+                attivi = list(in_corso.items())
+                base = fatti_byte
+            parz = sum(_dimensione_remota(seriale, temp) for _, (_, temp) in attivi)
+            tempo = max(time.time() - inizio, 0.1)
+            if avanzamento and attivi:
+                nomi = "  +  ".join(posixpath.basename(r) for r, _ in attivi)
+                avanzamento({"file": nomi, "n": copiati + 1, "tot_file": len(da_copiare), "byte": base + parz,
+                             "tot_byte": tot_byte, "velocita": (base + parz) / tempo, "strade": len(strade)})
 
-        # controllo dell'avanzamento mentre la copia è in corso (legge la dimensione del .part)
-        finito = threading.Event()
+    def lavora(strada, principale):
+        nonlocal fatti_byte, copiati
+        while not stop.is_set():
+            with blocco:
+                if not coda:
+                    return
+                # il cavo (più veloce) prende i file grandi, il Wi-Fi quelli piccoli
+                rel = coda.popleft() if principale else coda.pop()
+                finale = f"{cartella_tel}/{rel}"
+                temp = finale + ".part"
+                in_corso[rel] = (strada, temp)
+            dim, locale = locali[rel]
+            try:
+                android.shell(f"mkdir -p {q(posixpath.dirname(finale))}", strada)
+                _push(strada, locale, temp, timeout=max(900, dim // (1024 * 1024)))  # almeno 1 MB/s
+                android.shell(f"mv -f {q(temp)} {q(finale)}", strada)
+                with blocco:
+                    nostri.add(rel)
+                    _salva_copiati(tel_id, cartella_tel, nostri)
+                    copiati += 1
+                    fatti_byte += dim
+                    per_strada[strada] += dim
+                log(f"  ✓ {rel}" + (f"  ({'Wi-Fi' if android.e_wifi(strada) else 'cavo'})" if len(strade) > 1 else ""))
+            except Exception as exc:
+                try:
+                    android.shell(f"rm -f {q(temp)}", strada)
+                except Exception:
+                    pass
+                log(f"  ✗ {rel}: {exc}")
+                if not principale:   # il Wi-Fi si è perso: lascio fare al cavo
+                    with blocco:
+                        coda.append(rel)
+                        in_corso.pop(rel, None)
+                    return
+            finally:
+                with blocco:
+                    in_corso.pop(rel, None)
 
-        def osserva(base=fatti_byte, nome=rel, n=i):
-            while not finito.wait(1.0):
-                parz = _dimensione_remota(seriale, temp)
-                tempo = max(time.time() - inizio, 0.1)
-                if avanzamento:
-                    avanzamento({"file": nome, "n": n, "tot_file": len(da_copiare), "byte": base + parz,
-                                 "tot_byte": tot_byte, "velocita": (base + parz) / tempo})
-        t = threading.Thread(target=osserva, daemon=True)
+    t_oss = threading.Thread(target=osserva, daemon=True)
+    t_oss.start()
+    lavoratori = [threading.Thread(target=lavora, args=(s, k == 0), daemon=True) for k, s in enumerate(strade)]
+    for t in lavoratori:
         t.start()
-        try:
-            _push(seriale, locale, temp, timeout=max(900, dim // (1024 * 1024)))  # almeno 1 MB/s (Wi-Fi lento)
-            android.shell(f"mv -f {q(temp)} {q(finale)}", seriale)
-            nostri.add(rel)
-            _salva_copiati(tel_id, cartella_tel, nostri)
-            copiati += 1
-            fatti_byte += dim
-            log(f"  ✓ {rel}")
-        except Exception as exc:
-            android.shell(f"rm -f {q(temp)}", seriale)
-            log(f"  ✗ {rel}: {exc}")
-        finally:
-            finito.set()
-        if avanzamento:
-            avanzamento({"file": rel, "n": i, "tot_file": len(da_copiare), "byte": fatti_byte,
-                         "tot_byte": tot_byte, "velocita": fatti_byte / max(time.time() - inizio, 0.1)})
+    for t in lavoratori:
+        t.join()
+    if any(coda) and not stop.is_set():   # restati in coda (es. Wi-Fi caduto mentre il cavo aveva finito)
+        lavora(seriale, True)
+    tutti_finiti.set()
+    if stop.is_set():
+        log("Sincronizzazione interrotta: alla prossima riprende da qui.")
+    durata = max(time.time() - inizio, 0.1)
+    if fatti_byte:
+        dettaglio = ""
+        if len(strade) > 1:
+            dettaglio = "  ·  " + ", ".join(f"{'Wi-Fi' if android.e_wifi(s) else 'cavo'} {b / 1024**3:.2f} GB"
+                                            for s, b in per_strada.items())
+        log(f"Velocità media: {fatti_byte / durata / 1024**2:.0f} MB/s{dettaglio}")
+    if avanzamento:
+        avanzamento({"file": "", "n": copiati, "tot_file": len(da_copiare), "byte": fatti_byte, "tot_byte": tot_byte,
+                     "velocita": fatti_byte / durata})
 
     tolti = 0
     for rel in da_togliere if not stop.is_set() else []:
@@ -262,6 +307,16 @@ def sincronizza(seriale, cartella_pc, cartella_tel, specchio=False, log=print, a
     android.shell("content call --method scan_volume --uri content://media --arg external_primary", seriale)
     log(f"Sincronizzazione completata: {copiati} copiati, {tolti} tolti.")
     return {"copiati": copiati, "tolti": tolti, "byte": fatti_byte}
+
+
+def altre_strade(seriale):
+    """Seriali dello stesso telefono collegato anche in un altro modo (cavo e Wi-Fi insieme)."""
+    try:
+        id_tel = android.id_stabile(seriale)
+        return [d["seriale"] for d in android.dispositivi() if d["stato"] == "device" and d["seriale"] != seriale
+                and android.id_stabile(d["seriale"]) == id_tel]
+    except Exception:
+        return []
 
 
 # --------------------------------------------------------------------------- cartelle del telefono

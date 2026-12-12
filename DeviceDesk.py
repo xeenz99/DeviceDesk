@@ -1289,6 +1289,7 @@ class PaginaSincronizza(ctk.CTkFrame):
         self.ordina = ctk.BooleanVar(value=imp.get("ordina", False))
         self.titoli = ctk.BooleanVar(value=imp.get("titoli", True))
         self.ordina_pc = ctk.BooleanVar(value=imp.get("ordina_pc", False))
+        self.doppia = ctk.BooleanVar(value=imp.get("doppia", True))
         self.wifi = list(imp.get("wifi", []))
         self.stop = threading.Event()
         self.in_corso = False
@@ -1322,6 +1323,9 @@ class PaginaSincronizza(ctk.CTkFrame):
                         border_color=LINE2, text_color=TXT, font=font(12), command=self.salva).pack(anchor="w", pady=2)
         ctk.CTkCheckBox(opz, text="Togli dal telefono i file che cancelli dal PC (solo quelli copiati da DeviceDesk)",
                         variable=self.specchio, fg_color=WARN, hover_color=WARN, checkmark_color="#ffffff",
+                        border_color=LINE2, text_color=TXT, font=font(12), command=self.salva).pack(anchor="w", pady=2)
+        ctk.CTkCheckBox(opz, text="Più veloce: se il telefono è collegato sia col cavo sia in Wi-Fi, usa tutti e due insieme",
+                        variable=self.doppia, fg_color=PRIM, hover_color=PRIM_H, checkmark_color="#ffffff",
                         border_color=LINE2, text_color=TXT, font=font(12), command=self.salva).pack(anchor="w", pady=2)
         riga_s = ctk.CTkFrame(opz, fg_color="transparent")
         riga_s.pack(anchor="w", pady=(8, 2))
@@ -1379,6 +1383,7 @@ class PaginaSincronizza(ctk.CTkFrame):
                                         "specchio": self.specchio.get(), "auto": self.auto.get(),
                                         "altrove": self.altrove.get(), "ordina": self.ordina.get(),
                                         "titoli": self.titoli.get(), "ordina_pc": self.ordina_pc.get(),
+                                        "doppia": self.doppia.get(),
                                         "wifi": self.wifi[-5:]})
 
     def scrivi(self, msg):
@@ -1422,7 +1427,8 @@ class PaginaSincronizza(ctk.CTkFrame):
             self.barra.set(frazione)
             mancano = (a["tot_byte"] - a["byte"]) / a["velocita"] if a["velocita"] > 0 else 0
             self.l_file.configure(text=f"{a['file']}")
-            self.l_dett.configure(text=f"file {a['n']} di {a['tot_file']}  ·  {organizer.gb(a['byte'])} di "
+            self.l_dett.configure(text=("cavo + Wi-Fi  ·  " if a.get("strade", 1) > 1 else "") +
+                                  f"file {a['n']} di {a['tot_file']}  ·  {organizer.gb(a['byte'])} di "
                                        f"{organizer.gb(a['tot_byte'])} ({frazione:.0%})  ·  "
                                        f"{a['velocita'] / 1024**2:.0f} MB/s  ·  mancano circa {int(mancano // 60)} min")
         self.after(0, aggiorna)
@@ -1567,7 +1573,8 @@ class PaginaSincronizza(ctk.CTkFrame):
                     sincronizza.sincronizza(ser, self.pc.get(), self.tel.get(), self.specchio.get(),
                                             self.scrivi, self._avanzamento, self.stop,
                                             controlla_altrove=self.altrove.get(), ordina=self.ordina.get(),
-                                            titoli=self.titoli.get(), ordina_pc=self.ordina_pc.get())
+                                            titoli=self.titoli.get(), ordina_pc=self.ordina_pc.get(),
+                                            seriali_extra=sincronizza.altre_strade(ser) if self.doppia.get() else None)
                     self.ultima_firma = sincronizza.firma_cartella(self.pc.get())
                     self.ultimo_tel = ser
                     self.after(0, lambda: (self.barra.set(1), self.l_file.configure(text="Sincronizzato ✓")))

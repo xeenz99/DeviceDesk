@@ -5,12 +5,12 @@ import logging
 import os
 import threading
 import webbrowser
-from tkinter import filedialog
+from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 from PIL import Image
 
-from core import catalogo, impostazioni, media, sincronizza
+from core import catalogo, impostazioni, media, sincronizza, tmdb
 from ui import tema
 from ui.tema import (ACC, BAD, CARD, CARD2, CINEMA, CINEMA_H, CINEMA_SEL, DIM, LINE2, TXT, WARN, bottone, campo, card,
                      etichetta, font, intestazione, pillola, sezione, vuoto)
@@ -130,6 +130,62 @@ def scegli_cartella(app, poi=None):
             poi()
 
 
+def finestra_chiave(app, poi=None):
+    """Chiede la chiave gratuita di TMDB (per avere tutto in italiano, i film e i consigli veri)."""
+    fin = ctk.CTkToplevel(app)
+    fin.title("Tutto in italiano con TMDB")
+    fin.geometry("620x380")
+    fin.configure(fg_color=tema.BG)
+    etichetta(fin, "Chiave TMDB (gratuita)", TXT, 16, True).pack(anchor="w", padx=20, pady=(16, 4))
+    etichetta(fin, "1. Registrati su themoviedb.org (gratis)\n"
+                   "2. Vai su Impostazioni › API e chiedi una chiave «Developer» (uso personale)\n"
+                   "3. Copia la «Chiave API» (32 caratteri) oppure il «Token di accesso in lettura» e incollala qui",
+              DIM, 12, justify="left").pack(anchor="w", padx=20)
+    bottone_c(fin, "Apri themoviedb.org", lambda: webbrowser.open("https://www.themoviedb.org/settings/api"),
+              stile="fantasma", width=180, height=28).pack(anchor="w", padx=14, pady=6)
+    e = campo(fin, placeholder_text="incolla qui la chiave", height=36)
+    e.pack(fill="x", padx=20, pady=(4, 6))
+    if tmdb.chiave():
+        e.insert(0, tmdb.chiave())
+    esito = etichetta(fin, "", DIM, 12)
+    esito.pack(anchor="w", padx=20)
+    italiano = ctk.BooleanVar(value=impostazioni.carica().get("nomi_italiani", True))
+    ctk.CTkCheckBox(fin, text="Usa i nomi italiani anche per rinominare i file (serie, episodi e film)", variable=italiano,
+                    fg_color=CINEMA, hover_color=CINEMA_H, border_color=LINE2, text_color=TXT, font=font(12)
+                    ).pack(anchor="w", padx=20, pady=8)
+
+    def salva():
+        k = e.get().strip()
+        esito.configure(text="Provo la chiave…", text_color=DIM)
+
+        def lavora():
+            ok = tmdb.prova_chiave(k) if k else True
+            def fatto():
+                if not ok:
+                    return esito.configure(text="La chiave non funziona: controlla di averla copiata tutta.",
+                                           text_color=BAD)
+                impostazioni.imposta("tmdb_chiave", k)
+                impostazioni.imposta("nomi_italiani", italiano.get())
+                esito.configure(text="✓ Chiave salvata: ora tutto in italiano." if k else "Chiave tolta.", text_color=ACC)
+                a = archivio(app)
+                a.analisi = None
+                a.carica(forza=True)
+                if poi:
+                    poi()
+                fin.after(900, fin.destroy)
+            fin.after(0, fatto)
+        threading.Thread(target=lavora, daemon=True).start()
+    bottone_c(fin, "Salva", salva, width=120).pack(anchor="e", padx=20, pady=10)
+    fin.after(200, fin.lift)
+
+
+def etichetta_lingua(master, app):
+    """«Testi in italiano ✓» oppure il pulsante per attivarli."""
+    if tmdb.attivo():
+        return bottone_c(master, "🇮🇹  Italiano attivo", lambda: finestra_chiave(app), stile="fantasma", width=150)
+    return bottone_c(master, "Metti tutto in italiano…", lambda: finestra_chiave(app), primario=False, width=200)
+
+
 # =========================================================================== libreria
 class PaginaLibreria(ctk.CTkFrame):
     def __init__(self, master, app):
@@ -147,6 +203,7 @@ class PaginaLibreria(ctk.CTkFrame):
         self.b_agg.pack(side="right")
         bottone_c(testa.azioni, "Cartella…", lambda: scegli_cartella(app), primario=False, width=110).pack(side="right",
                                                                                                          padx=8)
+        etichetta_lingua(testa.azioni, app).pack(side="right")
         self.l_cart = etichetta(testa.azioni, "", DIM, 12)
         self.l_cart.pack(side="right", padx=8)
 
@@ -368,6 +425,8 @@ class PaginaUscite(ctk.CTkFrame):
 
 # =========================================================================== consigliati
 class PaginaConsigliati(ctk.CTkFrame):
+    SCHEDE = {"Serie TV": "serie", "Anime": "anime", "Film": "film"}
+
     def __init__(self, master, app):
         super().__init__(master, fg_color="transparent")
         self.app = app
@@ -375,12 +434,26 @@ class PaginaConsigliati(ctk.CTkFrame):
         self.arch.ascoltatori.append(self.mostra)
         self.consigli = None
         self.grid_columnconfigure(0, weight=1)
-        self.grid_rowconfigure(1, weight=1)
-        testa = intestazione(self, "Consigliati", "Serie in onda adesso con i generi che guardi di più e un buon voto.")
-        testa.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        self.grid_rowconfigure(3, weight=1)
+        testa = intestazione(self, "Consigliati", "Scelti in base a quello che hai nella libreria.")
+        testa.grid(row=0, column=0, sticky="ew", pady=(0, 8))
         bottone_c(testa.azioni, "⟳  Altri consigli", lambda: self.calcola(forza=True), width=150).pack(side="right")
+        etichetta_lingua(testa.azioni, app).pack(side="right", padx=8)
+        self.avviso = card(self, corner_radius=12)
+        self.avviso.grid(row=1, column=0, sticky="ew", pady=(0, 8))
+        etichetta(self.avviso, "Senza la chiave TMDB i consigli sono solo serie TV e in inglese (TVmaze). Con la chiave "
+                               "gratuita: film, serie e anime, consigli veri e tutto in italiano.", WARN, 12,
+                  wraplength=900, justify="left").pack(side="left", padx=14, pady=10)
+        bottone_c(self.avviso, "Metti tutto in italiano…", lambda: finestra_chiave(app, self.calcola), width=200
+                  ).pack(side="right", padx=10)
+        self.tab = ctk.CTkSegmentedButton(self, values=list(self.SCHEDE), command=lambda v: self._disegna(),
+                                          height=32, font=font(12, True), selected_color=CINEMA,
+                                          selected_hover_color=CINEMA_H, fg_color=CARD2, unselected_color=CARD2,
+                                          text_color=TXT)
+        self.tab.grid(row=2, column=0, sticky="w", pady=(0, 8))
+        self.tab.set("Serie TV")
         self.area = ctk.CTkScrollableFrame(self, fg_color="transparent", scrollbar_button_color=LINE2)
-        self.area.grid(row=1, column=0, sticky="nsew")
+        self.area.grid(row=3, column=0, sticky="nsew")
         for c in range(4):
             self.area.grid_columnconfigure(c, weight=1, uniform="c")
         self.mostra()
@@ -390,60 +463,63 @@ class PaginaConsigliati(ctk.CTkFrame):
     def mostra(self):
         if not self.winfo_exists():
             return
+        self.avviso.grid() if not tmdb.attivo() else self.avviso.grid_remove()
         if self.arch.analisi is None:
             svuota(self.area)
             if not cartella_media() or not os.path.isdir(cartella_media()):
                 return cartella_vuota(self.area, self.app, None).grid(row=0, column=0, columnspan=4, pady=60)
             return vuoto(self.area, "⏳", "Leggo la libreria…", "").grid(row=0, column=0, columnspan=4, pady=60)
-        if self.consigli is None:
-            self.calcola()
+        self.calcola()
 
     def calcola(self, forza=False):
         if self.arch.analisi is None:
             return
         svuota(self.area)
-        vuoto(self.area, "✨", "Cerco serie adatte a te…", "Guardo i generi delle tue serie e cosa è in onda.").grid(
-            row=0, column=0, columnspan=4, pady=60)
+        vuoto(self.area, "✨", "Cerco titoli adatti a te…", "").grid(row=0, column=0, columnspan=4, pady=60)
 
         def lavora():
             try:
-                c = media.consigliati(self.arch.analisi, forza=forza)
+                c = media.consigliati_divisi(self.arch.analisi, self.arch.film, forza=forza)
             except Exception as exc:
                 logging.exception("consigliati")
-                c = []
+                c = {"serie": [], "anime": [], "film": []}
                 self.app.stato(f"Consigli non disponibili: {exc}")
-            self.after(0, lambda: self._disegna(c))
+            self.after(0, lambda: (setattr(self, "consigli", c), self._disegna()))
         threading.Thread(target=lavora, daemon=True).start()
 
-    def _disegna(self, consigli):
-        self.consigli = consigli
-        if not self.winfo_exists():
+    def _disegna(self):
+        if not self.winfo_exists() or self.consigli is None:
             return
+        self.tab.configure(values=[f"{k} ({len(self.consigli.get(v, []))})" for k, v in self.SCHEDE.items()])
+        scelta = self.tab.get().split(" (")[0] or "Serie TV"
+        self.tab.set(f"{scelta} ({len(self.consigli.get(self.SCHEDE[scelta], []))})")
+        voci = self.consigli.get(self.SCHEDE[scelta], [])
         svuota(self.area)
-        if not consigli:
-            return vuoto(self.area, "✨", "Nessun consiglio per ora",
-                         "Servono serie riconosciute online nella libreria (con i loro generi) e la connessione a "
-                         "internet.").grid(row=0, column=0, columnspan=4, pady=60)
-        for k, c in enumerate(consigli):
-            i = c["info"]
+        if not voci:
+            testo = "Per i film serve la chiave TMDB." if scelta == "Film" and not tmdb.attivo() else \
+                "Nessun consiglio per ora: servono titoli riconosciuti online nella libreria e la connessione a internet."
+            return vuoto(self.area, "✨", f"Nessun consiglio in «{scelta}»", testo).grid(row=0, column=0, columnspan=4,
+                                                                                         pady=60)
+        for k, i in enumerate(voci):
             f = card(self.area, corner_radius=12)
             f.grid(row=k // 4, column=k % 4, sticky="nsew", padx=4, pady=4)
-            img = ctk.CTkLabel(f, text="🎬", width=150, height=210, fg_color=CARD2, corner_radius=10, font=font(26))
+            img = ctk.CTkLabel(f, text="🎬", width=150, height=220, fg_color=CARD2, corner_radius=10, font=font(26))
             img.pack(pady=(12, 6))
             if i.get("immagine"):
-                mostra_locandina(img, i["immagine"], (150, 210))
-            etichetta(f, i["nome"], TXT, 14, True, wraplength=230, justify="center").pack(padx=10)
-            meta = "  ·  ".join(x for x in (i.get("anno"), f"★ {i['voto']}" if i.get("voto") else "", i.get("stato"))
-                                if x)
+                mostra_locandina(img, i["immagine"], (150, 220))
+            etichetta(f, i.get("nome") or i.get("titolo", ""), TXT, 14, True, wraplength=230, justify="center").pack(
+                padx=10)
+            meta = "  ·  ".join(str(x) for x in (i.get("anno"), f"★ {i['voto']}" if i.get("voto") else "",
+                                                 i.get("stato")) if x)
             etichetta(f, meta, DIM, 11).pack()
-            if c["perche"]:
-                etichetta(f, "Come le tue: " + ", ".join(c["perche"][:3]), CINEMA, 11, wraplength=230).pack(pady=(2, 0))
+            if i.get("perche"):
+                etichetta(f, "Come le tue: " + ", ".join(i["perche"][:3]), CINEMA, 11, wraplength=230).pack(pady=(2, 0))
             if i.get("trama"):
-                etichetta(f, i["trama"][:180] + ("…" if len(i["trama"]) > 180 else ""), DIM, 11, wraplength=230,
+                etichetta(f, i["trama"][:200] + ("…" if len(i["trama"]) > 200 else ""), DIM, 11, wraplength=230,
                           justify="left").pack(padx=10, pady=(4, 4))
             if i.get("url"):
                 bottone_c(f, "Scheda", lambda u=i["url"]: webbrowser.open(u), stile="fantasma", width=90, height=26
-                        ).pack(pady=(0, 10))
+                          ).pack(pady=(0, 10))
 
 
 # =========================================================================== avvisi in sottofondo
