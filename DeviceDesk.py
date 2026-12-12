@@ -21,6 +21,7 @@ from ui.impostazioni import PaginaImpostazioni
 from ui.miniature import Miniature
 from ui.pagine_foto import PaginaCerca, PaginaConverti
 from ui.pagine_pc import PaginaRiepilogo, VistaAvvio, VistaDischi, VistaDriver, VistaSpazio, VistaTemperature
+from ui.pagine_riparazioni import PaginaRiparazioni, PaginaUsato, VistaAvanzata, VistaStress
 from ui.pagine_telefono import VistaBackup, VistaPulizia
 from ui.tema import (ACC, ACC_H, BAD, BG, CARD, CARD2, CARD_SEL, DIM, LINE, LINE2, PRIM, PRIM_H, SIDEBAR, TXT, WARN,
                      Anello, bottone, card, campo, casella, etichetta, font, intestazione, menu, pillola, riga_esito,
@@ -79,6 +80,9 @@ class PaginaTelefoni(ctk.CTkFrame):
         self.b_imp.pack(fill="x", pady=2)
         self.b_rep = bottone(self.azioni, "📄  Salva report", self.salva_report, primario=False, state="disabled", anchor="w")
         self.b_rep.pack(fill="x", pady=2)
+        self.b_av = bottone(self.azioni, "🔬  Diagnosi avanzata", lambda: self.vista("avanzata"), primario=False,
+                            state="disabled", anchor="w")
+        self.b_av.pack(fill="x", pady=2)
 
         # colonna destra: risultati (diagnosi/guida, backup, pulizia)
         self.destra = ctk.CTkFrame(self, fg_color="transparent")
@@ -93,7 +97,7 @@ class PaginaTelefoni(ctk.CTkFrame):
 
     def vista(self, nome):
         if nome not in self.viste:
-            self.viste[nome] = {"backup": VistaBackup, "pulizia": VistaPulizia}[nome](self.destra, self)
+            self.viste[nome] = {"backup": VistaBackup, "pulizia": VistaPulizia, "avanzata": VistaAvanzata}[nome](self.destra, self)
         for v in self.viste.values():
             v.grid_forget()
         self.viste[nome].grid(row=0, column=0, sticky="nsew")
@@ -170,7 +174,7 @@ class PaginaTelefoni(ctk.CTkFrame):
     def _mostra_dispositivi(self, trovati, note):
         svuota(self.lista)
         self.dispositivo = None
-        for b in (self.b_diag, self.b_imp, self.b_bak, self.b_pul, self.b_scr):
+        for b in (self.b_diag, self.b_imp, self.b_bak, self.b_pul, self.b_scr, self.b_av):
             b.configure(state="disabled")
         if not trovati:
             ctk.CTkLabel(self.lista, text="Nessun telefono trovato.\nSegui la guida a destra.",
@@ -196,7 +200,7 @@ class PaginaTelefoni(ctk.CTkFrame):
         for s in self._schede:
             s.configure(fg_color=CARD_SEL if s.dati is d else CARD2, border_width=2 if s.dati is d else 0)
         pronto = d["stato"] == "device"
-        for b in (self.b_diag, self.b_imp, self.b_bak, self.b_pul, self.b_scr):
+        for b in (self.b_diag, self.b_imp, self.b_bak, self.b_pul, self.b_scr, self.b_av):
             b.configure(state="normal" if pronto else "disabled")
         if d["tipo"] == "ios":
             self.b_pul.configure(state="disabled")
@@ -688,6 +692,8 @@ class PaginaFoto(ctk.CTkFrame):
         self.b_ok.pack(side="right", padx=10, pady=6)
         bottone(barra, "↶  Annulla l'ultimo riordino", self.annulla, stile="fantasma", width=190, height=32
                 ).pack(side="right", padx=3)
+        self._ordine, self._migliori = [], set()
+        self.after(500, lambda: self.winfo_toplevel().bind("<KeyPress>", self._tasto, add="+"))
         self._passo(1)
         self._vista_risultati(False)
         self._messaggio("Scegli la cartella con le foto (ad esempio quelle copiate dal telefono),\n"
@@ -962,8 +968,9 @@ class PaginaFoto(ctk.CTkFrame):
         elementi = self.gr.get(self.scheda, [])
         raggruppata = self.scheda in ("Doppioni_esatti", "Foto_simili")
         self.l_titolo.configure(text=f"{dict(self.SCHEDE)[self.scheda]}  ·  {len(elementi)}")
-        self.legenda.configure(text=self.SPIEGAZIONI[self.scheda] + "\nClic sulla foto: la vedi in grande a destra  ·  "
-                               "clic su TIENI / ELIMINA: cambi scelta  ·  doppio clic: la apri.")
+        self.legenda.configure(text=self.SPIEGAZIONI[self.scheda] + "\nClic: la vedi in grande  ·  TIENI / ELIMINA: cambi "
+                               "scelta  ·  Shift+clic: stessa scelta per tutte fino a lì  ·  tastiera: ← → per muoverti, "
+                               "Canc elimina, Invio tieni, Spazio cambia")
         larg = self._larghezza_area()
         self._colonne = max(1, int(larg // self.CELLA))
         if not elementi:
@@ -980,6 +987,8 @@ class PaginaFoto(ctk.CTkFrame):
         svuota(self.area)
         self.widget_file = {}
         parte = elementi[self.pagina * per_pag:(self.pagina + 1) * per_pag]
+        self._ordine = [x for e in parte for x in (e if raggruppata else [e])]
+        self._migliori = {e[0]["path"] for e in parte} if raggruppata else set()
         if raggruppata:
             # gruppi uno accanto all'altro finché c'è spazio, poi si va a capo
             riga, usato, r = None, 0, 0
@@ -1032,7 +1041,7 @@ class PaginaFoto(ctk.CTkFrame):
         self.widget_file.setdefault(x["path"], []).append((box, stato))
         self._colora(x["path"])
         for w in (box, img):
-            w.bind("<Button-1>", lambda _, x=x: self.mostra(x))
+            w.bind("<Button-1>", lambda e, x=x: self._clic_foto(e, x))
             w.bind("<Double-Button-1>", lambda _, x=x: self.apri(x))
         return box
 
@@ -1056,6 +1065,72 @@ class PaginaFoto(ctk.CTkFrame):
 
     def clic(self, x):
         self.mostra(x)
+
+    def _clic_foto(self, evento, x):
+        """Clic = anteprima. Shift+clic = dalla foto selezionata fino a questa, tutte con la scelta opposta a questa."""
+        if evento is not None and evento.state & 0x0001 and self.attivo in self._ordine and x in self._ordine:
+            a, b = sorted((self._ordine.index(self.attivo), self._ordine.index(x)))
+            valore = not self.elimina.get(x["path"])
+            for y in self._ordine[a:b + 1]:
+                if valore and y["path"] in self._migliori:
+                    continue  # la foto migliore di un gruppo non si elimina in blocco
+                self.elimina[y["path"]] = valore
+                self._colora(y["path"])
+            self._totali()
+        self.mostra(x)
+
+    def _tasto(self, e):
+        """Scelta rapida da tastiera mentre si controllano i risultati."""
+        if not self.ops or not self._ordine or not self.winfo_ismapped() or self.attivo not in self._ordine:
+            return
+        try:
+            fuoco = self.focus_get()
+        except Exception:
+            fuoco = None
+        if fuoco is not None and fuoco.winfo_class() in ("Entry", "Text", "TEntry"):
+            return  # sta scrivendo in un campo
+        k = e.keysym
+        if k in ("Right", "Down"):
+            self._sposta(1)
+        elif k in ("Left", "Up"):
+            self._sposta(-1)
+        elif k in ("Delete", "BackSpace", "Return", "KP_Enter", "space"):
+            x = self.attivo
+            self.elimina[x["path"]] = {"Delete": True, "BackSpace": True}.get(k, False if k != "space"
+                                                                             else not self.elimina.get(x["path"]))
+            self._colora(x["path"])
+            self._aggiorna_anteprima()
+            self._totali()
+            self._sposta(1)
+        else:
+            return
+        return "break"
+
+    def _sposta(self, passo):
+        i = self._ordine.index(self.attivo) + passo
+        if 0 <= i < len(self._ordine):
+            self.mostra(self._ordine[i])
+            self._rendi_visibile(self._ordine[i])
+        elif i >= len(self._ordine):
+            per_pag = self.GRUPPI_PER_PAGINA if self.scheda in ("Doppioni_esatti", "Foto_simili") else self.FILE_PER_PAGINA
+            if (self.pagina + 1) * per_pag < len(self.gr.get(self.scheda, [])):
+                self.vai_pagina(1)
+                self.app.stato("Pagina successiva.")
+            else:
+                self.app.stato("Fine della categoria: scegline un'altra a sinistra oppure premi «Conferma».")
+
+    def _rendi_visibile(self, x):
+        """Scorre la lista in modo che la foto selezionata si veda."""
+        try:
+            box = self.widget_file[x["path"]][0][0]
+            canvas = self.area._parent_canvas
+            alto = max(1, self.area.winfo_height())
+            y = box.winfo_rooty() - self.area.winfo_rooty()
+            inizio, fine = canvas.yview()
+            if y < inizio * alto or y + box.winfo_height() > fine * alto:
+                canvas.yview_moveto(max(0.0, (y - 20) / alto))
+        except Exception:
+            pass
 
     def toggle_attivo(self):
         if self.attivo:
@@ -1501,7 +1576,7 @@ class PaginaPC(ctk.CTkFrame):
         self.b_diag = bottone(testa.azioni, "🩺  Diagnostica il PC", self.diagnostica, width=190)
         self.b_diag.pack(side="right")
         self.SCHEDE = {"Diagnosi": None, "Temperature": VistaTemperature, "Dischi": VistaDischi, "Avvio": VistaAvvio,
-                       "Driver": VistaDriver, "Spazio": VistaSpazio}
+                       "Driver": VistaDriver, "Spazio": VistaSpazio, "Stress test": VistaStress}
         self.tab = schede(self, list(self.SCHEDE), self.mostra_scheda)
         self.tab.grid(row=1, column=0, sticky="w", pady=(0, 12))
         self.contenuto = ctk.CTkFrame(self, fg_color="transparent")
@@ -1773,10 +1848,12 @@ NAVIGAZIONE = [
     ("Telefoni", [("telefoni", "📱", "Telefoni"), ("ottimizza", "🧹", "Ottimizza Android"),
                   ("sincronizza", "🔄", "Sincronizza")]),
     ("Foto", [("foto", "📷", "Riordina foto"), ("cerca", "🔎", "Cerca e persone"), ("converti", "🔁", "Converti")]),
+    ("Riparazioni", [("riparazioni", "🛠", "Schede riparazione"), ("usato", "🔍", "Controllo usato")]),
 ]
 PAGINE = {"riepilogo": PaginaRiepilogo, "pc": PaginaPC, "gaming": PaginaGaming, "telefoni": PaginaTelefoni,
           "ottimizza": PaginaOttimizza, "foto": PaginaFoto, "sincronizza": PaginaSincronizza, "cerca": PaginaCerca,
-          "converti": PaginaConverti, "impostazioni": PaginaImpostazioni}
+          "converti": PaginaConverti, "impostazioni": PaginaImpostazioni, "riparazioni": PaginaRiparazioni,
+          "usato": PaginaUsato}
 
 
 class Pagine(dict):
@@ -2139,17 +2216,19 @@ def giro_di_prova(app, cartella):
     for tema_nome in () if passi else ("Scuro", "Chiaro"):
         passi.append(("tema", tema_nome))
         for chiave in ["riepilogo", "pc", "gaming", "telefoni", "ottimizza", "sincronizza", "foto", "cerca",
-                       "converti", "impostazioni"]:
+                       "converti", "riparazioni", "usato", "impostazioni"]:
             passi.append(("pagina", chiave))
             if chiave == "pc" and tema_nome == "Scuro":
-                for s in ("Temperature", "Dischi", "Avvio", "Driver", "Spazio", "Diagnosi"):
+                for s in ("Temperature", "Dischi", "Avvio", "Driver", "Spazio", "Stress test", "Diagnosi"):
                     passi.append(("scheda", s))
             if chiave == "telefoni" and tema_nome == "Scuro":
-                passi += [("vista", "backup"), ("vista", "pulizia"), ("vista", "diagnosi")]
+                passi += [("vista", "backup"), ("vista", "pulizia"), ("vista", "avanzata"), ("vista", "diagnosi")]
     passi += [] if os.environ.get("DEVICEDESK_FOTO_RAPIDO") else [("tema", "Scuro"), ("analisi_foto", None), ("scheda_foto", "Video_brevi"),
               ("scheda_foto", "Scure_o_vuote"), ("scheda_foto", "Foto_simili"), ("massimizza", None),
               ("scheda_foto", "Foto_simili"), ("barra", None), ("scheda_foto", "Video_brevi"), ("barra", None),
-              ("impostazioni_foto", None), ("massimizza", None), ("pagina", "riepilogo"),
+              ("impostazioni_foto", None), ("demo_riparazione", None), ("tab_rip", "Test all'arrivo"),
+              ("tab_rip", "Riparazione"), ("tab_rip", "Accettazione"), ("report_rip", None), ("stress", None),
+              ("massimizza", None), ("pagina", "riepilogo"),
               ("massimizza", None), ("massimizza", None), ("diagnosi", None)]
     stato = {"i": 0, "n": 0, "tema": "Scuro"}
 
@@ -2201,6 +2280,22 @@ def giro_di_prova(app, cartella):
                 f.modo.set("Lascia dove sono")
                 f.analizza()
                 attesa = 12000
+            elif tipo == "demo_riparazione":
+                _scheda_di_prova(app)
+            elif tipo == "tab_rip":
+                app.pagine["riparazioni"].mostra_scheda(val)
+            elif tipo == "report_rip":
+                from core import report_rip, riparazioni
+                s = app.pagine["riparazioni"].scheda
+                p = report_rip.salva(report_rip.scheda_html(s, riparazioni.cartella(s["numero"])), cartella,
+                                     "report_scheda_di_prova")
+                if not p.endswith(".pdf"):
+                    errori.write(f"Report PDF non creato (resta {p})\n")
+                attesa = 500
+            elif tipo == "stress":
+                app.vai("pc", "Stress test")
+                app.pagine["pc"].viste["Stress test"].avvia(secondi=25)
+                attesa = 70000
             elif tipo == "barra":
                 app.imposta_barra(not app.barra_compatta, salva=False)
             elif tipo == "impostazioni_foto":
@@ -2220,6 +2315,42 @@ def giro_di_prova(app, cartella):
             attesa = 5000
         app.after(attesa, lambda: (foto(f"{stato['tema']}_{tipo}_{val}"), app.after(200, passo)))
     app.after(3000, passo)
+
+
+def _scheda_di_prova(app):
+    """Scheda di riparazione con dati finti, per le schermate del giro di prova."""
+    from core import riparazioni, test_tel
+    s = riparazioni.nuova()
+    s["cliente"].update({"nome": "Mario Rossi", "telefono": "333 1234567"})
+    s["dispositivo"].update({"tipo": "Android", "marca": "Samsung", "modello": "Galaxy S24 Ultra",
+                             "imei": "356509055498386", "seriale": "R5CX12345AB", "sistema": "Android 14",
+                             "batteria_pct": 91, "cicli": 212})
+    s["difetto"] = "Il telefono non si ricarica, a volte si spegne."
+    s["estetica"] = "Graffio sul vetro posteriore, angolo in basso a destra ammaccato."
+    s["preventivo"], s["sblocco"] = "79", "1234"
+    s["test_prima"] = test_tel.risultati_vuoti()
+    for k in ("touch", "schermo", "altoparlante", "vibrazione", "tasti"):
+        s["test_prima"][k]["esito"] = test_tel.OK
+    s["test_prima"]["ricarica"] = {"esito": test_tel.KO, "nota": "nessun caricatore rilevato"}
+    try:
+        im = _foto_di_prova_singola()
+        riparazioni.salva_foto_pil(s, im)
+    except Exception:
+        pass
+    riparazioni.salva(s)
+    app.vai("riparazioni")
+    pag = app.pagine["riparazioni"]
+    pag.aggiorna_elenco()
+    pag.apri(s["numero"])
+
+
+def _foto_di_prova_singola():
+    from PIL import ImageDraw
+    im = Image.new("RGB", (800, 600), (40, 44, 52))
+    d = ImageDraw.Draw(im)
+    d.rounded_rectangle([250, 60, 550, 540], 40, fill=(20, 20, 24), outline=(160, 160, 170), width=6)
+    d.line([300, 120, 470, 330], fill=(230, 230, 230), width=3)
+    return im
 
 
 def _foto_di_prova():

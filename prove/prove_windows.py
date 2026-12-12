@@ -189,6 +189,45 @@ def _():
     return len(ops)
 
 
+@prova("riparazioni: scheda, report PDF con Edge")
+def _():
+    os.environ["DEVICEDESK_RIPARAZIONI"] = tempfile.mkdtemp()
+    from core import report_rip, riparazioni, test_tel
+    s = riparazioni.nuova()
+    s["cliente"]["nome"] = "Prova"
+    s["test_prima"] = test_tel.risultati_vuoti()
+    s["test_prima"]["touch"]["esito"] = test_tel.OK
+    riparazioni.salva(s)
+    assert riparazioni.carica(s["numero"])["cliente"]["nome"] == "Prova"
+    assert len(riparazioni.elenco("prova")) == 1
+    p = report_rip.salva(report_rip.scheda_html(s, riparazioni.cartella(s["numero"])), USCITA, "prova_scheda")
+    assert p.endswith(".pdf"), f"niente PDF: {p} (Edge: {report_rip.percorso_edge()})"
+    return {"pdf": os.path.getsize(p), "edge": report_rip.percorso_edge()}
+
+
+@prova("stress: processore e scheda video per 8 secondi, RAM")
+def _():
+    from core import stress
+    pr = stress.Prova(8)
+    pr.avvia()
+    while not pr.finita:
+        time.sleep(1)
+    ram = stress.prova_ram(quota=0.05, massimo=512 * 1024 ** 2)
+    righe, controlli = stress.valuta(pr.campioni, pr.esito, ram)
+    carico = max((c["cpu"] for c in pr.campioni), default=0)
+    assert carico > 50, f"carico del processore troppo basso: {carico}"
+    assert ram[1] == 0
+    return {"righe": righe, "carico_max": carico, "gpu": pr.esito}
+
+
+@prova("iFixit: ricerca guide")
+def _():
+    from core import ifixit
+    g = ifixit.cerca_guide("iPhone 12")
+    assert g, "nessuna guida"
+    return [x["titolo"] for x in g[:3]]
+
+
 with open(os.path.join(USCITA, "prove.json"), "w", encoding="utf-8") as f:
     json.dump(esiti, f, indent=2, ensure_ascii=False, default=str)
 errori = [e for e in esiti if e["esito"] != "OK"]
