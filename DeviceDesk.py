@@ -21,6 +21,7 @@ from ui.impostazioni import PaginaImpostazioni
 from ui.miniature import Miniature
 from ui.pagine_foto import PaginaCerca, PaginaConverti
 from ui.pagine_pc import PaginaRiepilogo, VistaAvvio, VistaDischi, VistaDriver, VistaSpazio, VistaTemperature
+from ui.pagine_media import PaginaConsigliati, PaginaLibreria, PaginaUscite, avvia_controllo_uscite
 from ui.pagine_riparazioni import PaginaRiparazioni, PaginaUsato, VistaAvanzata, VistaStress
 from ui.pagine_telefono import VistaBackup, VistaPulizia
 from ui.sincronizza_ui import FinestraAnteprima, FinestraCartelleTel
@@ -1294,7 +1295,7 @@ class PaginaSincronizza(ctk.CTkFrame):
         self.grid_columnconfigure(0, weight=1)
         self.grid_rowconfigure(4, weight=1)
 
-        intestazione(self, "Sincronizza PC → telefono", "Metti i film in una cartella del PC: arrivano sul telefono via "
+        intestazione(self, "Al telefono", "Metti film e serie in una cartella del PC: arrivano sul telefono via "
                      "cavo o Wi-Fi, completi e senza doppioni.", "🔄").grid(row=0, column=0, rowspan=2, sticky="ew", pady=(0, 14))
 
         box = card(self, corner_radius=16)
@@ -1888,15 +1889,20 @@ class PaginaGaming(ctk.CTkFrame):
 NAVIGAZIONE = [
     (None, [("riepilogo", "🏠", "Riepilogo")]),
     ("PC", [("pc", "🖥", "Questo PC"), ("gaming", "🎮", "Gaming")]),
-    ("Telefoni", [("telefoni", "📱", "Telefoni"), ("ottimizza", "🧹", "Ottimizza Android"),
-                  ("sincronizza", "🔄", "Sincronizza")]),
+    ("Telefoni", [("telefoni", "📱", "Telefoni"), ("ottimizza", "🧹", "Ottimizza Android")]),
     ("Foto", [("foto", "📷", "Riordina foto"), ("cerca", "🔎", "Cerca e persone"), ("converti", "🔁", "Converti")]),
     ("Riparazioni", [("riparazioni", "🛠", "Schede riparazione"), ("usato", "🔍", "Controllo usato")]),
 ]
+# la seconda parte del programma: film e serie TV, separata dagli strumenti
+NAVIGAZIONE_MEDIA = [
+    (None, [("libreria", "📚", "Libreria"), ("uscite", "📅", "Uscite"), ("consigliati", "✨", "Consigliati")]),
+    ("Telefono", [("sincronizza", "📲", "Al telefono")]),
+]
+MODI = {"strumenti": ("🛠  Strumenti", "🛠", NAVIGAZIONE), "media": ("🎬  Film e serie", "🎬", NAVIGAZIONE_MEDIA)}
 PAGINE = {"riepilogo": PaginaRiepilogo, "pc": PaginaPC, "gaming": PaginaGaming, "telefoni": PaginaTelefoni,
           "ottimizza": PaginaOttimizza, "foto": PaginaFoto, "sincronizza": PaginaSincronizza, "cerca": PaginaCerca,
           "converti": PaginaConverti, "impostazioni": PaginaImpostazioni, "riparazioni": PaginaRiparazioni,
-          "usato": PaginaUsato}
+          "usato": PaginaUsato, "libreria": PaginaLibreria, "uscite": PaginaUscite, "consigliati": PaginaConsigliati}
 
 
 class Pagine(dict):
@@ -1949,13 +1955,28 @@ class App(ctk.CTk):
         self.logo_motto = ctk.CTkLabel(tt, text="PC e telefoni sotto controllo", font=font(11), text_color=DIM, anchor="w")
         self.logo_motto.pack(anchor="w")
         self.voci, self.voci_testo, self.sezioni = {}, {}, []
-        for sez, voci in NAVIGAZIONE:
-            if sez:
-                l_sez = ctk.CTkLabel(sb, text=sez.upper(), font=font(10, True), text_color=DIM, anchor="w")
-                l_sez.pack(fill="x", padx=24, pady=(12, 2))
-                self.sezioni.append((l_sez, sez.upper()))
-            for chiave, icona_voce, testo in voci:
-                self._voce(sb, chiave, icona_voce, testo)
+        # interruttore tra le due parti del programma
+        self.modo_voci = {}
+        self.sw_modo = ctk.CTkSegmentedButton(sb, values=[v[0] for v in MODI.values()], command=self._scegli_modo,
+                                              height=32, font=font(12, True), corner_radius=9, border_width=3,
+                                              fg_color=CARD2, unselected_color=CARD2, unselected_hover_color=LINE,
+                                              selected_color=PRIM, selected_hover_color=PRIM_H, text_color=TXT)
+        self.sw_modo.pack(fill="x", padx=12, pady=(0, 6))
+        self.nav = {}
+        for modo, (_, _, navigazione) in MODI.items():
+            f = ctk.CTkFrame(sb, fg_color="transparent")
+            self.nav[modo] = f
+            for sez, voci in navigazione:
+                if sez:
+                    l_sez = ctk.CTkLabel(f, text=sez.upper(), font=font(10, True), text_color=DIM, anchor="w")
+                    l_sez.pack(fill="x", padx=24, pady=(12, 2))
+                    self.sezioni.append((l_sez, sez.upper()))
+                for chiave, icona_voce, testo in voci:
+                    self._voce(f, chiave, icona_voce, testo)
+                    self.modo_voci[chiave] = modo
+        self.modo = None
+        self.ultima = {"strumenti": "riepilogo", "media": "libreria"}
+        self._mostra_modo(self.imp.get("modo", "strumenti") if self.imp.get("modo") in MODI else "strumenti")
         basso = ctk.CTkFrame(sb, fg_color="transparent")
         basso.pack(side="bottom", fill="x", padx=12, pady=12)
         self.b_agg = ctk.CTkButton(basso, text=f"Versione {VERSIONE}  ·  ⟳ Aggiornamenti", height=28, corner_radius=8,
@@ -2006,7 +2027,7 @@ class App(ctk.CTk):
         corpo.grid_rowconfigure(0, weight=1)
         self.pagine = Pagine(self, corpo)
         self.attuale = None
-        self.vai("riepilogo")
+        self.vai(self.ultima[self.modo])
 
         # ---- sottofondo
         self.protocol("WM_DELETE_WINDOW", self.chiudi_finestra)
@@ -2019,6 +2040,7 @@ class App(ctk.CTk):
             self.withdraw()
         self.after(5000, self.controlla_aggiornamenti)
         self.after(60_000, self._controlli_periodici)
+        avvia_controllo_uscite(self)
 
     # ---------------------------------------------------------------- barra laterale
     def _voce(self, master, chiave, icona, testo, side=None):
@@ -2040,6 +2062,10 @@ class App(ctk.CTk):
         for k, b in self.voci.items():
             icona, testo = self.voci_testo[k]
             b.configure(text=icona if compatta else f"{icona}   {testo}", anchor="center" if compatta else "w")
+        attuale = self.sw_modo.get()
+        self.sw_modo.configure(values=[v[1] if compatta else v[0] for v in MODI.values()])
+        modo = next((m for m, v in MODI.items() if attuale in (v[0], v[1])), self.modo)
+        self.sw_modo.set(MODI[modo][1] if compatta else MODI[modo][0])
         for l_sez, testo in self.sezioni:
             l_sez.configure(text="" if compatta else testo, height=6 if compatta else 28)
             l_sez.pack_configure(pady=(6, 2) if compatta else (12, 2))
@@ -2060,7 +2086,29 @@ class App(ctk.CTk):
         if salva:
             impostazioni.imposta("barra_compatta", compatta)
 
+    def _mostra_modo(self, modo):
+        if modo == self.modo:
+            return
+        for m, f in self.nav.items():
+            f.pack_forget()
+        self.nav[modo].pack(fill="x", after=self.sw_modo)
+        self.modo = modo
+        self.sw_modo.set(MODI[modo][1] if self.barra_compatta_attiva() else MODI[modo][0])
+
+    def barra_compatta_attiva(self):
+        return getattr(self, "barra_compatta", False)
+
+    def _scegli_modo(self, valore):
+        modo = next(m for m, v in MODI.items() if valore in (v[0], v[1]))
+        self._mostra_modo(modo)
+        impostazioni.imposta("modo", modo)
+        self.vai(self.ultima.get(modo) or ("riepilogo" if modo == "strumenti" else "libreria"))
+
     def vai(self, chiave, scheda=None):
+        modo = self.modo_voci.get(chiave)
+        if modo and hasattr(self, "nav"):
+            self._mostra_modo(modo)
+            self.ultima[modo] = chiave
         pagina = self.pagine[chiave]
         if self.attuale is not pagina:
             for p in self.pagine.values():
@@ -2259,7 +2307,7 @@ def giro_di_prova(app, cartella):
     for tema_nome in () if passi else ("Scuro", "Chiaro"):
         passi.append(("tema", tema_nome))
         for chiave in ["riepilogo", "pc", "gaming", "telefoni", "ottimizza", "sincronizza", "foto", "cerca",
-                       "converti", "riparazioni", "usato", "impostazioni"]:
+                       "converti", "riparazioni", "usato", "libreria", "uscite", "consigliati", "impostazioni"]:
             passi.append(("pagina", chiave))
             if chiave == "pc" and tema_nome == "Scuro":
                 for s in ("Temperature", "Dischi", "Avvio", "Driver", "Spazio", "Stress test", "Diagnosi"):
@@ -2271,7 +2319,8 @@ def giro_di_prova(app, cartella):
               ("scheda_foto", "Foto_simili"), ("barra", None), ("scheda_foto", "Video_brevi"), ("barra", None),
               ("impostazioni_foto", None), ("demo_riparazione", None), ("tab_rip", "Test all'arrivo"),
               ("tab_rip", "Riparazione"), ("tab_rip", "Accettazione"), ("report_rip", None), ("anteprima_sync", None),
-              ("chiudi_finestre", None), ("stress", None),
+              ("chiudi_finestre", None), ("libreria_demo", None), ("pagina", "uscite"), ("pagina", "consigliati"),
+              ("barra", None), ("pagina", "libreria"), ("barra", None), ("stress", None),
               ("massimizza", None), ("pagina", "riepilogo"),
               ("massimizza", None), ("massimizza", None), ("diagnosi", None)]
     stato = {"i": 0, "n": 0, "tema": "Scuro"}
@@ -2340,6 +2389,13 @@ def giro_di_prova(app, cartella):
                 fin = FinestraAnteprima(pg, d, True, lambda *_: None)
                 fin.geometry(f"900x620+{app.winfo_rootx() + 260}+{app.winfo_rooty() + 120}")
                 attesa = 2500
+            elif tipo == "libreria_demo":
+                pg = app.pagine["sincronizza"]
+                impostazioni.imposta("cartella_media", pg.pc.get())
+                app.vai("libreria")
+                from ui.pagine_media import archivio
+                archivio(app).carica()
+                attesa = 25000
             elif tipo == "chiudi_finestre":
                 for w in app.winfo_children():
                     if isinstance(w, ctk.CTkToplevel):

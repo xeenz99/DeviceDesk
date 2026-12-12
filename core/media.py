@@ -1,0 +1,278 @@
+"""Film e serie TV: libreria dalla cartella del PC, episodi mancanti, uscite e consigli.
+
+I dati delle serie (episodi, date di uscita, generi, locandine) vengono da TVmaze, gratuito e senza registrazione.
+Tutto viene tenuto in una cache sul PC per qualche ora, così il programma resta veloce e funziona anche offline
+con gli ultimi dati scaricati.
+"""
+
+import datetime as dt
+import json
+import os
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+from core import android, catalogo
+from core.sincronizza import elenco_locale
+
+API = "https://api.tvmaze.com"
+DURATA_CACHE = 12 * 3600
+RE_EPISODIO_NUOVO = re.compile(r"^Serie TV/([^/]+)/Stagione (\d+)/.* - S(\d+)E(\d+)(?:-E(\d+))?", re.I)
+RE_FILM_NUOVO = re.compile(r"^Film/(.+) \((\d{4})\)", re.I)
+
+
+# --------------------------------------------------------------------------- libreria locale
+def libreria(cartella, online=False):
+    """Serie e film nella cartella del PC.
+    Restituisce ({serie: {stagione: {episodio: percorso}}}, [(titolo, anno, percorso)])."""
+    locali = elenco_locale(cartella)
+    mappa = catalogo.nuovi_nomi_cartella(cartella, list(locali), True, online)
+    serie, film = {}, []
+    for rel, nuovo in mappa.items():
+        if os.path.splitext(nuovo)[1].lower() not in catalogo.VIDEO:
+            continue
+        m = RE_EPISODIO_NUOVO.match(nuovo)
+        if m:
+            nome, st = m.group(1), int(m.group(3))
+            primo, ultimo = int(m.group(4)), int(m.group(5) or m.group(4))
+            for ep in range(primo, ultimo + 1):
+                serie.setdefault(nome, {}).setdefault(st, {})[ep] = locali[rel][1]
+            continue
+        m = RE_FILM_NUOVO.match(nuovo)
+        if m:
+            film.append((m.group(1), int(m.group(2)), locali[rel][1]))
+    film.sort(key=lambda f: f[0].lower())
+    return dict(sorted(serie.items(), key=lambda kv: kv[0].lower())), film
+
+
+# --------------------------------------------------------------------------- TVmaze con cache
+def _file_cache():
+    return os.path.join(android.cartella_dati(), "media_cache.json")
+
+
+def _carica_cache():
+    try:
+        with open(_file_cache(), encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return {}
+
+
+def _salva_cache(cache):
+    try:
+        with open(_file_cache(), "w", encoding="utf-8") as f:
+            json.dump(cache, f, ensure_ascii=False)
+    except OSError:
+        pass
+
+
+def _scarica(percorso, timeout=12):
+    req = urllib.request.Request(API + percorso, headers={"User-Agent": "DeviceDesk"})
+    for tentativo in range(3):
+        try:
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read().decode("utf-8", "replace"))
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                return None
+            if exc.code == 429:   # troppe richieste: TVmaze chiede di aspettare un attimo
+                time.sleep(2 + tentativo * 2)
+                continue
+            raise
+    return None
+
+
+def _ottieni(cache, chiave_cache, percorso, durata=DURATA_CACHE, forza=False):
+    voce = cache.get(chiave_cache)
+    if voce and not forza and time.time() - voce.get("t", 0) < durata:
+        return voce["dati"]
+    try:
+        dati = _scarica(percorso)
+    except Exception:
+        return voce["dati"] if voce else None   # offline: uso quello che ho
+    cache[chiave_cache] = {"t": time.time(), "dati": dati}
+    return dati
+
+
+def scheda_serie(nome, cache, forza=False):
+    """Dati della serie con tutti gli episodi. None se non trovata o senza internet e senza cache."""
+    q = urllib.parse.quote(nome)
+    return _ottieni(cache, f"serie:{catalogo.chiave(nome)}", f"/singlesearch/shows?q={q}&embed[]=episodes"
+                                                             f"&embed[]=nextepisode", forza=forza)
+
+
+def _testo(html_breve):
+    return re.sub(r"<[^>]+>", "", html_breve or "").strip()
+
+
+def _data(s):
+    try:
+        return dt.date.fromisoformat(s) if s else None
+    except ValueError:
+        return None
+
+
+def confronta(stagioni_locali, scheda, oggi=None):
+    """Per ogni stagione: episodi che hai, che mancano (già usciti) e in arrivo.
+    Restituisce {stagione: {"hai": [..], "mancano": [(n, titolo, data)], "arrivo": [(n, titolo, data)],
+                            "totale": n_usciti}} e le info della serie."""
+    oggi = oggi or dt.date.today()
+    episodi = ((scheda or {}).get("_embedded") or {}).get("episodes") or []
+    per_stagione = {}
+    for e in episodi:
+        if e.get("number") is None or e.get("type", "regular") != "regular":
+            continue
+        per_stagione.setdefault(e["season"], []).append(e)
+    out = {}
+    for st in sorted(set(per_stagione) | set(stagioni_locali)):
+        hai = sorted(stagioni_locali.get(st, {}))
+        mancano, arrivo, usciti = [], [], 0
+        for e in sorted(per_stagione.get(st, []), key=lambda x: x["number"]):
+            data = _data(e.get("airdate"))
+            if data and data > oggi:
+                arrivo.append((e["number"], e.get("name", ""), data))
+                continue
+            if data is None and not hai:
+                continue
+            usciti += 1
+            if e["number"] not in stagioni_locali.get(st, {}):
+                mancano.append((e["number"], e.get("name", ""), data))
+        out[st] = {"hai": hai, "mancano": mancano, "arrivo": arrivo, "totale": max(usciti, len(hai))}
+    return out
+
+
+def info(scheda):
+    if not scheda:
+        return {}
+    prossimo = ((scheda.get("_embedded") or {}).get("nextepisode")) or {}
+    rating = (scheda.get("rating") or {}).get("average")
+    rete = (scheda.get("network") or scheda.get("webChannel") or {}).get("name", "")
+    return {"id": scheda.get("id"), "nome": scheda.get("name", ""), "stato": {"Running": "In corso", "Ended": "Conclusa",
+            "To Be Determined": "In attesa di rinnovo", "In Development": "In sviluppo"}.get(scheda.get("status"),
+                                                                                            scheda.get("status", "")),
+            "generi": scheda.get("genres") or [], "voto": rating, "rete": rete, "anno": (scheda.get("premiered") or "")[:4],
+            "trama": _testo(scheda.get("summary"))[:600], "immagine": (scheda.get("image") or {}).get("medium"),
+            "url": scheda.get("url"),
+            "prossimo": (prossimo.get("season"), prossimo.get("number"), prossimo.get("name", ""),
+                         _data(prossimo.get("airdate"))) if prossimo else None}
+
+
+def analizza_libreria(cartella, avanzamento=None, forza=False):
+    """Libreria completa con il confronto online. [{nome, locale, info, stagioni, mancanti, trovata}], film."""
+    serie, film = libreria(cartella)
+    cache = _carica_cache()
+    out = []
+    for i, (nome, stagioni) in enumerate(serie.items(), 1):
+        if avanzamento:
+            avanzamento(nome, i, len(serie))
+        sc = scheda_serie(nome, cache, forza)
+        conf = confronta(stagioni, sc)
+        # stagioni che non hai per niente ma sono uscite: le conto a parte
+        mancanti = sum(len(v["mancano"]) for st, v in conf.items() if v["hai"])
+        stagioni_assenti = [st for st, v in conf.items() if not v["hai"] and v["totale"]]
+        out.append({"nome": nome, "locale": stagioni, "info": info(sc), "stagioni": conf, "mancanti": mancanti,
+                    "stagioni_assenti": stagioni_assenti, "trovata": sc is not None})
+    _salva_cache(cache)
+    return out, film
+
+
+# --------------------------------------------------------------------------- uscite
+def uscite(analisi, giorni_passati=14, oggi=None):
+    """(usciti di recente che non hai, in arrivo) su tutte le serie della libreria."""
+    oggi = oggi or dt.date.today()
+    recenti, arrivo = [], []
+    for s in analisi:
+        for st, v in s["stagioni"].items():
+            for n, titolo, data in v["mancano"]:
+                if data and (oggi - data).days <= giorni_passati:
+                    recenti.append((data, s["nome"], st, n, titolo))
+            for n, titolo, data in v["arrivo"]:
+                arrivo.append((data, s["nome"], st, n, titolo))
+    return sorted(recenti, reverse=True), sorted(arrivo)
+
+
+# --------------------------------------------------------------------------- consigli
+def consigliati(analisi, quanti=24, forza=False):
+    """Serie simili a quelle che hai: stessi generi, buon voto, ancora in corso o recenti.
+    Candidati: le serie in onda in questi giorni (TVmaze) più quelle collegate per genere."""
+    cache = _carica_cache()
+    pesi = {}
+    for s in analisi:
+        for g in s["info"].get("generi", []):
+            pesi[g] = pesi.get(g, 0) + 1
+    if not pesi:
+        return []
+    hai = {catalogo.chiave(s["nome"]) for s in analisi} | {catalogo.chiave(s["info"].get("nome", "")) for s in analisi}
+    candidati = {}
+    oggi = dt.date.today()
+    for giorni in range(-7, 8, 2):
+        data = (oggi + dt.timedelta(days=giorni)).isoformat()
+        for percorso in (f"/schedule/web?date={data}", f"/schedule?country=US&date={data}",
+                         f"/schedule?country=IT&date={data}"):
+            for voce in _ottieni(cache, f"sched:{percorso}", percorso, durata=24 * 3600, forza=forza) or []:
+                show = voce.get("show") or (voce.get("_embedded") or {}).get("show")
+                if show and show.get("id"):
+                    candidati[show["id"]] = show
+    _salva_cache(cache)
+    out = []
+    for show in candidati.values():
+        if catalogo.chiave(show.get("name", "")) in hai or show.get("type") in ("News", "Talk Show", "Sports",
+                                                                                  "Game Show", "Award Show"):
+            continue
+        generi = show.get("genres") or []
+        comuni = sum(pesi.get(g, 0) for g in generi)
+        voto = (show.get("rating") or {}).get("average") or 0
+        if not comuni or voto < 7:
+            continue
+        punteggio = comuni * 2 + voto + (1 if show.get("status") == "Running" else 0) \
+            + min(2, (show.get("weight") or 0) / 50)
+        out.append((punteggio, info(show), [g for g in generi if g in pesi]))
+    out.sort(key=lambda x: -x[0])
+    return [{"info": i, "perche": comuni} for _, i, comuni in out[:quanti]]
+
+
+# --------------------------------------------------------------------------- locandine
+def locandina(url, lato=180):
+    """Scarica (una volta) la locandina e restituisce il percorso del file sul PC, o None."""
+    if not url:
+        return None
+    cartella = os.path.join(android.cartella_dati(), "locandine")
+    os.makedirs(cartella, exist_ok=True)
+    nome = re.sub(r"[^a-z0-9]+", "_", url.lower())[-80:] + ".jpg"
+    p = os.path.join(cartella, nome)
+    if not os.path.exists(p):
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "DeviceDesk"})
+            with urllib.request.urlopen(req, timeout=12) as r:
+                dati = r.read()
+            with open(p, "wb") as f:
+                f.write(dati)
+        except Exception:
+            return None
+    return p
+
+
+# --------------------------------------------------------------------------- avvisi
+def _file_visti():
+    return os.path.join(android.cartella_dati(), "uscite_avvisate.json")
+
+
+def nuove_da_avvisare(analisi):
+    """Episodi usciti negli ultimi giorni che non hai e di cui non ho ancora avvisato."""
+    try:
+        with open(_file_visti(), encoding="utf-8") as f:
+            visti = set(json.load(f))
+    except (OSError, ValueError):
+        visti = set()
+    recenti, _ = uscite(analisi, giorni_passati=3)
+    nuove = [r for r in recenti if f"{r[1]}|{r[2]}|{r[3]}" not in visti]
+    if nuove:
+        visti |= {f"{r[1]}|{r[2]}|{r[3]}" for r in nuove}
+        try:
+            with open(_file_visti(), "w", encoding="utf-8") as f:
+                json.dump(sorted(visti), f, ensure_ascii=False)
+        except OSError:
+            pass
+    return nuove

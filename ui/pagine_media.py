@@ -1,0 +1,455 @@
+"""Sezione «Film e serie»: libreria con episodi mancanti, uscite, consigli."""
+
+import datetime as dt
+import logging
+import os
+import threading
+import webbrowser
+from tkinter import filedialog
+
+import customtkinter as ctk
+from PIL import Image
+
+from core import catalogo, impostazioni, media, sincronizza
+from ui import tema
+from ui.tema import (ACC, BAD, CARD, CARD2, CARD_SEL, DIM, LINE2, PRIM, TXT, WARN, bottone, campo, card, etichetta,
+                     font, intestazione, pillola, sezione, vuoto)
+
+APP = "DeviceDesk"
+
+
+def svuota(w):
+    for c in w.winfo_children():
+        c.destroy()
+
+
+def cartella_media():
+    c = impostazioni.carica().get("cartella_media") or sincronizza.carica_impostazioni().get("cartella_pc", "")
+    return c
+
+
+def data_it(d):
+    return d.strftime("%d/%m/%Y") if d else "data da definire"
+
+
+def fra_giorni(d):
+    if not d:
+        return ""
+    n = (d - dt.date.today()).days
+    return "oggi" if n == 0 else "domani" if n == 1 else f"tra {n} giorni" if n > 1 else \
+        "ieri" if n == -1 else f"{-n} giorni fa"
+
+
+class Archivio:
+    """Dati della libreria condivisi dalle pagine (calcolati una volta, aggiornati a richiesta)."""
+
+    def __init__(self, app):
+        self.app = app
+        self.analisi, self.film, self.quando = None, [], None
+        self.in_corso = False
+        self.ascoltatori = []
+
+    def carica(self, forza=False):
+        cartella = cartella_media()
+        if self.in_corso or not cartella or not os.path.isdir(cartella):
+            for fn in list(self.ascoltatori):
+                fn()
+            return
+        self.in_corso = True
+        self.app.stato("Leggo la libreria e controllo le serie online…")
+
+        def avanz(nome, i, n):
+            self.app.stato(f"Controllo le serie online: {nome} ({i} di {n})…")
+
+        def lavora():
+            try:
+                self.analisi, self.film = media.analizza_libreria(cartella, avanz, forza)
+                self.quando = dt.datetime.now()
+                mancano = sum(s["mancanti"] for s in self.analisi)
+                self.app.stato(f"Libreria: {len(self.analisi)} serie, {len(self.film)} film"
+                               + (f", {mancano} episodi mancanti." if mancano else "."))
+            except Exception as exc:
+                logging.exception("libreria")
+                self.app.stato(f"Libreria non letta: {exc}")
+            finally:
+                self.in_corso = False
+                for fn in list(self.ascoltatori):
+                    self.app.after(0, fn)
+        threading.Thread(target=lavora, daemon=True).start()
+
+
+def archivio(app):
+    if not hasattr(app, "archivio_media"):
+        app.archivio_media = Archivio(app)
+    return app.archivio_media
+
+
+def mostra_locandina(widget, url, lato=(120, 170)):
+    """Scarica la locandina in sottofondo e la mette nell'etichetta."""
+    def lavora():
+        p = media.locandina(url)
+        if not p:
+            return
+        try:
+            im = Image.open(p).convert("RGB")
+            im.thumbnail(lato)
+        except Exception:
+            return
+
+        def metti():
+            if widget.winfo_exists():
+                ci = ctk.CTkImage(light_image=im, dark_image=im, size=im.size)
+                widget.configure(image=ci, text="")
+                widget._ci = ci
+        widget.after(0, metti)
+    threading.Thread(target=lavora, daemon=True).start()
+
+
+def cartella_vuota(master, app, poi):
+    f = vuoto(master, "🎬", "Scegli la cartella dei tuoi film e serie",
+              "La stessa che passi al telefono va benissimo. DeviceDesk riconosce serie, stagioni ed episodi "
+              "anche se i nomi sono disordinati.")
+    b = bottone(f, "Scegli la cartella…", lambda: scegli_cartella(app, poi), width=200)
+    b.pack(pady=12)
+    return f
+
+
+def scegli_cartella(app, poi=None):
+    c = filedialog.askdirectory(title="Cartella dei film e delle serie")
+    if c:
+        impostazioni.imposta("cartella_media", c)
+        archivio(app).carica()
+        if poi:
+            poi()
+
+
+# =========================================================================== libreria
+class PaginaLibreria(ctk.CTkFrame):
+    def __init__(self, master, app):
+        super().__init__(master, fg_color="transparent")
+        self.app = app
+        self.arch = archivio(app)
+        self.arch.ascoltatori.append(self.mostra)
+        self.scelta = None
+        self.grid_columnconfigure(1, weight=1)
+        self.grid_rowconfigure(1, weight=1)
+        testa = intestazione(self, "Libreria", "Le tue serie e i tuoi film: episodi che hai, quelli che mancano e "
+                                              "quelli in arrivo.")
+        testa.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 10))
+        self.b_agg = bottone(testa.azioni, "⟳  Aggiorna", lambda: self.arch.carica(forza=True), width=130)
+        self.b_agg.pack(side="right")
+        bottone(testa.azioni, "Cartella…", lambda: scegli_cartella(app), primario=False, width=110).pack(side="right",
+                                                                                                         padx=8)
+        self.l_cart = etichetta(testa.azioni, "", DIM, 12)
+        self.l_cart.pack(side="right", padx=8)
+
+        self.sx = card(self, width=320, corner_radius=14)
+        self.sx.grid(row=1, column=0, sticky="nsw", padx=(0, 12))
+        self.sx.pack_propagate(False)
+        self.e_cerca = campo(self.sx, placeholder_text="Cerca una serie o un film…", height=32)
+        self.e_cerca.pack(fill="x", padx=10, pady=(10, 6))
+        self.e_cerca.bind("<KeyRelease>", lambda _e: self._elenco())
+        self.elenco = ctk.CTkScrollableFrame(self.sx, fg_color="transparent", scrollbar_button_color=LINE2)
+        self.elenco.pack(fill="both", expand=True, padx=4, pady=(0, 8))
+        self.dx = ctk.CTkScrollableFrame(self, fg_color="transparent", scrollbar_button_color=LINE2)
+        self.dx.grid(row=1, column=1, sticky="nsew")
+        self.dx.grid_columnconfigure(0, weight=1)
+        self.mostra()
+        if self.arch.analisi is None:
+            self.arch.carica()
+
+    def mostra(self):
+        if not self.winfo_exists():
+            return
+        cart = cartella_media()
+        self.l_cart.configure(text=cart)
+        if not cart or not os.path.isdir(cart):
+            svuota(self.dx)
+            cartella_vuota(self.dx, self.app, None).grid(row=0, column=0, pady=60)
+            return
+        if self.arch.analisi is None:
+            svuota(self.dx)
+            vuoto(self.dx, "⏳", "Leggo la libreria…", "Riconosco le serie e controllo online gli episodi.").grid(
+                row=0, column=0, pady=60)
+            return
+        self._elenco()
+        if self.scelta is None and self.arch.analisi:
+            self.scegli(self.arch.analisi[0])
+        elif self.scelta is not None:
+            nuova = next((s for s in self.arch.analisi if s["nome"] == self.scelta.get("nome")), None)
+            self.scegli(nuova) if nuova else None
+        if not self.arch.analisi and not self.arch.film:
+            svuota(self.dx)
+            vuoto(self.dx, "🎬", "Nessuna serie o film riconosciuto", "Controlla la cartella scelta.").grid(
+                row=0, column=0, pady=60)
+
+    def _elenco(self):
+        svuota(self.elenco)
+        testo = self.e_cerca.get().strip().lower()
+        analisi = self.arch.analisi or []
+        serie = [s for s in analisi if testo in s["nome"].lower()]
+        film = [f for f in self.arch.film if testo in f[0].lower()]
+        sezione(self.elenco, f"Serie TV ({len(serie)})").pack(anchor="w", padx=8, pady=(4, 2))
+        for s in serie:
+            scelta = self.scelta is not None and s["nome"] == self.scelta.get("nome")
+            f = ctk.CTkFrame(self.elenco, fg_color=CARD_SEL if scelta else "transparent", corner_radius=10,
+                             cursor="hand2")
+            f.pack(fill="x", pady=1)
+            l1 = etichetta(f, s["nome"], TXT, 13, True, anchor="w")
+            l1.pack(fill="x", padx=10, pady=(6, 0))
+            n_ep = sum(len(v) for v in s["locale"].values())
+            stagioni = sorted(s["locale"])
+            testo_st = f"S{stagioni[0]}" + (f"–S{stagioni[-1]}" if len(stagioni) > 1 else "")
+            if not s["trovata"]:
+                stato, col = "non trovata online", WARN
+            elif s["mancanti"]:
+                stato, col = f"mancano {s['mancanti']}", BAD
+            else:
+                stato, col = "completa", ACC
+            r = ctk.CTkFrame(f, fg_color="transparent")
+            r.pack(fill="x", padx=10, pady=(0, 6))
+            l2 = etichetta(r, f"{testo_st}  ·  {n_ep} episodi", DIM, 11)
+            l2.pack(side="left")
+            l3 = etichetta(r, stato, col, 11, True)
+            l3.pack(side="right")
+            for w in (f, l1, r, l2, l3):
+                w.bind("<Button-1>", lambda e, s=s: self.scegli(s))
+        if film:
+            sezione(self.elenco, f"Film ({len(film)})").pack(anchor="w", padx=8, pady=(12, 2))
+            for titolo, anno, percorso in film:
+                b = ctk.CTkButton(self.elenco, text=f"{titolo}  ({anno})", anchor="w", height=28, fg_color="transparent",
+                                  hover_color=CARD2, text_color=TXT, font=font(12),
+                                  command=lambda p=percorso: os.startfile(p) if hasattr(os, "startfile") else None)
+                b.pack(fill="x", padx=2)
+
+    def scegli(self, s):
+        self.scelta = s
+        self._elenco()
+        svuota(self.dx)
+        i = s["info"]
+        testa = card(self.dx, corner_radius=14)
+        testa.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        testa.grid_columnconfigure(1, weight=1)
+        img = ctk.CTkLabel(testa, text="🎬", width=120, height=170, fg_color=CARD2, corner_radius=10, font=font(30))
+        img.grid(row=0, column=0, rowspan=4, padx=14, pady=14, sticky="n")
+        if i.get("immagine"):
+            mostra_locandina(img, i["immagine"])
+        etichetta(testa, i.get("nome") or s["nome"], TXT, 20, True, anchor="w").grid(row=0, column=1, sticky="w",
+                                                                                   pady=(14, 0))
+        meta = [x for x in (i.get("anno"), i.get("rete"), i.get("stato"),
+                            f"★ {i['voto']}" if i.get("voto") else None, ", ".join(i.get("generi", [])[:3])) if x]
+        etichetta(testa, "   ·   ".join(meta) if meta else "Serie non trovata su TVmaze: controlla che il nome sia "
+                                                         "giusto (la cartella col nome della serie aiuta).",
+                  DIM if meta else WARN, 12, anchor="w", wraplength=760, justify="left").grid(row=1, column=1, sticky="w")
+        if i.get("trama"):
+            etichetta(testa, i["trama"], TXT, 12, anchor="w", wraplength=760, justify="left").grid(
+                row=2, column=1, sticky="nw", pady=(6, 0))
+        basso = ctk.CTkFrame(testa, fg_color="transparent")
+        basso.grid(row=3, column=1, sticky="sw", pady=(6, 14))
+        p = i.get("prossimo")
+        if p:
+            pillola(basso, f"Prossimo: S{p[0]:02d}E{p[1]:02d} · {data_it(p[3])} ({fra_giorni(p[3])})", PRIM).pack(
+                side="left")
+        if i.get("url"):
+            bottone(basso, "Apri su TVmaze", lambda: webbrowser.open(i["url"]), stile="fantasma", width=130,
+                    height=26).pack(side="left", padx=8)
+
+        r = 1
+        for st, v in s["stagioni"].items():
+            if not v["hai"] and not v["arrivo"] and not v["totale"]:
+                continue
+            f = card(self.dx, corner_radius=12)
+            f.grid(row=r, column=0, sticky="ew", pady=3)
+            r += 1
+            riga = ctk.CTkFrame(f, fg_color="transparent")
+            riga.pack(fill="x", padx=14, pady=(10, 4))
+            etichetta(riga, f"Stagione {st}", TXT, 14, True).pack(side="left")
+            if not v["hai"]:
+                pillola(riga, "non ce l'hai", DIM).pack(side="left", padx=8)
+            elif v["mancano"]:
+                pillola(riga, f"{len(v['hai'])} di {v['totale']}  ·  mancano {len(v['mancano'])}", BAD).pack(
+                    side="left", padx=8)
+            else:
+                pillola(riga, f"{len(v['hai'])} di {v['totale']}  ✓", ACC).pack(side="left", padx=8)
+            if v["arrivo"]:
+                pillola(riga, f"{len(v['arrivo'])} in arrivo", PRIM).pack(side="left")
+            griglia = ctk.CTkFrame(f, fg_color="transparent")
+            griglia.pack(fill="x", padx=12, pady=(0, 6))
+            numeri = sorted(set(v["hai"]) | {m[0] for m in v["mancano"]} | {a[0] for a in v["arrivo"]})
+            mancanti = {m[0] for m in v["mancano"]}
+            arrivo = {a[0] for a in v["arrivo"]}
+            for j, n in enumerate(numeri):
+                col = BAD if n in mancanti else PRIM if n in arrivo else ACC
+                ctk.CTkLabel(griglia, text=f"{n}", width=38, height=26, corner_radius=7, font=font(11, True),
+                             fg_color=tema.tinta(col, .2), text_color=col).grid(row=j // 20, column=j % 20, padx=2,
+                                                                                 pady=2)
+            dettagli = [f"✕ E{n:02d}  {t}  ·  {data_it(d)}" for n, t, d in v["mancano"]] + \
+                       [f"⏳ E{n:02d}  {t}  ·  {data_it(d)} ({fra_giorni(d)})" for n, t, d in v["arrivo"]]
+            if dettagli:
+                etichetta(f, "\n".join(dettagli[:30]), DIM, 12, anchor="w", justify="left").pack(anchor="w", padx=14,
+                                                                                                  pady=(0, 10))
+            else:
+                ctk.CTkFrame(f, height=6, fg_color="transparent").pack()
+
+
+# =========================================================================== uscite
+class PaginaUscite(ctk.CTkFrame):
+    def __init__(self, master, app):
+        super().__init__(master, fg_color="transparent")
+        self.app = app
+        self.arch = archivio(app)
+        self.arch.ascoltatori.append(self.mostra)
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(1, weight=1)
+        testa = intestazione(self, "Uscite", "Episodi delle tue serie usciti da poco che non hai, e quelli in arrivo. "
+                                             "Ti avviso con una notifica quando esce qualcosa.")
+        testa.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        bottone(testa.azioni, "⟳  Aggiorna", lambda: self.arch.carica(forza=True), width=130).pack(side="right")
+        self.area = ctk.CTkScrollableFrame(self, fg_color="transparent", scrollbar_button_color=LINE2)
+        self.area.grid(row=1, column=0, sticky="nsew")
+        self.area.grid_columnconfigure((0, 1), weight=1)
+        self.mostra()
+        if self.arch.analisi is None:
+            self.arch.carica()
+
+    def mostra(self):
+        if not self.winfo_exists():
+            return
+        svuota(self.area)
+        if not cartella_media() or not os.path.isdir(cartella_media()):
+            return cartella_vuota(self.area, self.app, None).grid(row=0, column=0, columnspan=2, pady=60)
+        if self.arch.analisi is None:
+            return vuoto(self.area, "⏳", "Controllo le uscite…", "").grid(row=0, column=0, columnspan=2, pady=60)
+        recenti, arrivo = media.uscite(self.arch.analisi, giorni_passati=30)
+        for col, (titolo, voci, colore, vuoto_testo) in enumerate((
+                ("Usciti e non li hai (ultimi 30 giorni)", recenti, BAD, "Niente: sei in pari con le tue serie 👍"),
+                ("In arrivo", arrivo, PRIM, "Nessun episodio annunciato per le tue serie."))):
+            f = card(self.area, corner_radius=12)
+            f.grid(row=0, column=col, sticky="new", padx=(0 if col == 0 else 6, 6 if col == 0 else 0))
+            sezione(f, titolo).pack(anchor="w", padx=14, pady=(12, 6))
+            if not voci:
+                etichetta(f, vuoto_testo, DIM, 12).pack(anchor="w", padx=14, pady=(0, 12))
+            for data, serie, st, n, nome in voci[:60]:
+                r = ctk.CTkFrame(f, fg_color="transparent")
+                r.pack(fill="x", padx=14, pady=3)
+                pillola(r, f"{data_it(data)}", colore).pack(side="left")
+                etichetta(r, f"{serie}  ·  S{st:02d}E{n:02d}", TXT, 12, True).pack(side="left", padx=8)
+                etichetta(r, f"{nome}", DIM, 12).pack(side="left")
+                etichetta(r, fra_giorni(data), DIM, 11).pack(side="right")
+            ctk.CTkFrame(f, height=8, fg_color="transparent").pack()
+        concluse = [s for s in self.arch.analisi if s["info"].get("stato") in ("Conclusa",)]
+        attesa = [s for s in self.arch.analisi if s["info"].get("stato") in ("In attesa di rinnovo",)]
+        if concluse or attesa:
+            f = card(self.area, corner_radius=12)
+            f.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(10, 0))
+            sezione(f, "Stato delle tue serie").pack(anchor="w", padx=14, pady=(12, 4))
+            if attesa:
+                etichetta(f, "In attesa di rinnovo: " + ", ".join(s["nome"] for s in attesa), WARN, 12,
+                          wraplength=1000, justify="left").pack(anchor="w", padx=14)
+            if concluse:
+                etichetta(f, "Concluse: " + ", ".join(s["nome"] for s in concluse), DIM, 12, wraplength=1000,
+                          justify="left").pack(anchor="w", padx=14, pady=(2, 12))
+
+
+# =========================================================================== consigliati
+class PaginaConsigliati(ctk.CTkFrame):
+    def __init__(self, master, app):
+        super().__init__(master, fg_color="transparent")
+        self.app = app
+        self.arch = archivio(app)
+        self.arch.ascoltatori.append(self.mostra)
+        self.consigli = None
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(1, weight=1)
+        testa = intestazione(self, "Consigliati", "Serie in onda adesso con i generi che guardi di più e un buon voto.")
+        testa.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        bottone(testa.azioni, "⟳  Altri consigli", lambda: self.calcola(forza=True), width=150).pack(side="right")
+        self.area = ctk.CTkScrollableFrame(self, fg_color="transparent", scrollbar_button_color=LINE2)
+        self.area.grid(row=1, column=0, sticky="nsew")
+        for c in range(4):
+            self.area.grid_columnconfigure(c, weight=1, uniform="c")
+        self.mostra()
+        if self.arch.analisi is None:
+            self.arch.carica()
+
+    def mostra(self):
+        if not self.winfo_exists():
+            return
+        if self.arch.analisi is None:
+            svuota(self.area)
+            if not cartella_media() or not os.path.isdir(cartella_media()):
+                return cartella_vuota(self.area, self.app, None).grid(row=0, column=0, columnspan=4, pady=60)
+            return vuoto(self.area, "⏳", "Leggo la libreria…", "").grid(row=0, column=0, columnspan=4, pady=60)
+        if self.consigli is None:
+            self.calcola()
+
+    def calcola(self, forza=False):
+        if self.arch.analisi is None:
+            return
+        svuota(self.area)
+        vuoto(self.area, "✨", "Cerco serie adatte a te…", "Guardo i generi delle tue serie e cosa è in onda.").grid(
+            row=0, column=0, columnspan=4, pady=60)
+
+        def lavora():
+            try:
+                c = media.consigliati(self.arch.analisi, forza=forza)
+            except Exception as exc:
+                logging.exception("consigliati")
+                c = []
+                self.app.stato(f"Consigli non disponibili: {exc}")
+            self.after(0, lambda: self._disegna(c))
+        threading.Thread(target=lavora, daemon=True).start()
+
+    def _disegna(self, consigli):
+        self.consigli = consigli
+        if not self.winfo_exists():
+            return
+        svuota(self.area)
+        if not consigli:
+            return vuoto(self.area, "✨", "Nessun consiglio per ora",
+                         "Servono serie riconosciute online nella libreria (con i loro generi) e la connessione a "
+                         "internet.").grid(row=0, column=0, columnspan=4, pady=60)
+        for k, c in enumerate(consigli):
+            i = c["info"]
+            f = card(self.area, corner_radius=12)
+            f.grid(row=k // 4, column=k % 4, sticky="nsew", padx=4, pady=4)
+            img = ctk.CTkLabel(f, text="🎬", width=150, height=210, fg_color=CARD2, corner_radius=10, font=font(26))
+            img.pack(pady=(12, 6))
+            if i.get("immagine"):
+                mostra_locandina(img, i["immagine"], (150, 210))
+            etichetta(f, i["nome"], TXT, 14, True, wraplength=230, justify="center").pack(padx=10)
+            meta = "  ·  ".join(x for x in (i.get("anno"), f"★ {i['voto']}" if i.get("voto") else "", i.get("stato"))
+                                if x)
+            etichetta(f, meta, DIM, 11).pack()
+            if c["perche"]:
+                etichetta(f, "Come le tue: " + ", ".join(c["perche"][:3]), PRIM, 11, wraplength=230).pack(pady=(2, 0))
+            if i.get("trama"):
+                etichetta(f, i["trama"][:180] + ("…" if len(i["trama"]) > 180 else ""), DIM, 11, wraplength=230,
+                          justify="left").pack(padx=10, pady=(4, 4))
+            if i.get("url"):
+                bottone(f, "Scheda", lambda u=i["url"]: webbrowser.open(u), stile="fantasma", width=90, height=26
+                        ).pack(pady=(0, 10))
+
+
+# =========================================================================== avvisi in sottofondo
+def avvia_controllo_uscite(app, primo=120_000, ogni=6 * 3600 * 1000):
+    """Ogni 6 ore controlla se sono usciti episodi nuovi delle serie in libreria e manda una notifica."""
+    def controlla():
+        cartella = cartella_media()
+        if cartella and os.path.isdir(cartella):
+            def lavora():
+                try:
+                    analisi, film = media.analizza_libreria(cartella)
+                    a = archivio(app)
+                    if not a.in_corso:
+                        a.analisi, a.film, a.quando = analisi, film, dt.datetime.now()
+                    nuove = media.nuove_da_avvisare(analisi)
+                    if nuove:
+                        testo = "; ".join(f"{s} S{st:02d}E{n:02d}" for _, s, st, n, _ in nuove[:3]) + \
+                                (f" e altri {len(nuove) - 3}" if len(nuove) > 3 else "")
+                        app.notifica("Nuovi episodi usciti", testo)
+                except Exception:
+                    logging.exception("controllo uscite")
+            threading.Thread(target=lavora, daemon=True).start()
+        app.after(ogni, controlla)
+    app.after(primo, controlla)

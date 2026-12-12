@@ -260,6 +260,27 @@ def _():
     return online
 
 
+@prova("film e serie: libreria, episodi mancanti, uscite e consigli (TVmaze)")
+def _():
+    from core import media
+    d = tempfile.mkdtemp()
+    for rel in ("Breaking.Bad.S01E01.mkv", "Breaking.Bad.S01E02.mkv", "Breaking.Bad.S01E04.mkv",
+                "The Last of Us/S02/The.Last.of.Us.S02E01.mkv", "Inception.2010.1080p.mkv"):
+        p = os.path.join(d, *rel.split("/"))
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, "wb").close()
+    analisi, film = media.analizza_libreria(d)
+    bb = next(s for s in analisi if s["nome"] == "Breaking Bad")
+    assert bb["trovata"], bb
+    mancano_s1 = [m[0] for m in bb["stagioni"][1]["mancano"]]
+    assert mancano_s1 == [3, 5, 6, 7], mancano_s1
+    assert film and film[0][0] == "Inception", film
+    recenti, arrivo = media.uscite(analisi)
+    consigli = media.consigliati(analisi)
+    return {"serie": [(s["nome"], s["mancanti"], s["info"].get("stato")) for s in analisi],
+            "consigli": [c["info"]["nome"] for c in consigli[:8]], "arrivo": len(arrivo)}
+
+
 with open(os.path.join(USCITA, "prove.json"), "w", encoding="utf-8") as f:
     json.dump(esiti, f, indent=2, ensure_ascii=False, default=str)
 errori = [e for e in esiti if e["esito"] != "OK"]
