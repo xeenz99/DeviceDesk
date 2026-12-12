@@ -1452,10 +1452,18 @@ class PaginaStreaming(ctk.CTkFrame):
         ctk.CTkCheckBox(riga, text="Tienilo sveglio mentre guardo", variable=sveglio, fg_color=CINEMA,
                         hover_color=CINEMA_H, border_color=LINE2, text_color=TXT, font=font(12),
                         command=lambda: impostazioni.imposta("sveglio_streaming", sveglio.get())).pack(side="left", padx=16)
+        riga2 = ctk.CTkFrame(f, fg_color="transparent")
+        riga2.grid(row=3, column=1, sticky="w", pady=(0, 12))
         dormi = ctk.BooleanVar(value=imp.get("torna_a_dormire", True))
-        ctk.CTkCheckBox(riga, text="Se si sveglia e nessuno lo usa, torna a dormire dopo 10 min", variable=dormi,
+        ctk.CTkCheckBox(riga2, text="Se si sveglia e nessuno lo usa, torna a dormire dopo", variable=dormi,
                         fg_color=CINEMA, hover_color=CINEMA_H, border_color=LINE2, text_color=TXT, font=font(12),
                         command=lambda: impostazioni.imposta("torna_a_dormire", dormi.get())).pack(side="left")
+        attesa = ctk.CTkSegmentedButton(riga2, values=["3 min", "5 min", "10 min"], height=28, font=font(12, True),
+                                        selected_color=CINEMA, selected_hover_color=CINEMA_H, fg_color=CARD2,
+                                        unselected_color=CARD2, text_color=TXT,
+                                        command=lambda v: impostazioni.imposta("torna_a_dormire_min", v))
+        attesa.pack(side="left", padx=8)
+        attesa.set(imp.get("torna_a_dormire_min", "5 min"))
         # 5. riserva
         mac = (sc or {}).get("mac", "")
         self._passo(4, 5, "Se il PC non si sveglia", "riserva", DIM,
@@ -1518,7 +1526,7 @@ def avvia_guardiano_streaming(app):
     stato["risveglio"] = None
 
     def torna_a_dormire():
-        """Se il PC si è svegliato (per esempio accendendo la TV) e in 10 minuti nessuno lo usa né apre Jellyfin,
+        """Se il PC si è svegliato (per esempio accendendo la TV) e per qualche minuto nessuno lo usa né apre Jellyfin,
         lo rimetto in sospensione senza aspettare il riposo normale."""
         adesso = time.time()
         if adesso - stato["ultimo"] > 150:   # il controllo ogni minuto è saltato: il PC dormiva
@@ -1533,9 +1541,10 @@ def avvia_guardiano_streaming(app):
             stato["usato"] = True   # qualcuno l'ha usato: da qui vale il riposo normale
             return
         pg = app.pagine.get("raccolta") if hasattr(app.pagine, "get") else None
-        if da_quando >= 10 * 60 and not (pg and pg.lavorando):
+        minuti = int(str(impostazioni.carica().get("torna_a_dormire_min", "5")).split()[0])
+        if da_quando >= minuti * 60 and not (pg and pg.lavorando):
             stato["risveglio"] = None
-            logging.info("risvegliato e non usato per 10 minuti: torno in sospensione")
+            logging.info("risvegliato e non usato: torno in sospensione")
             app.after(0, streaming.sospendi)
 
     def controlla():
