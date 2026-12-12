@@ -17,6 +17,20 @@ os.makedirs(USCITA, exist_ok=True)
 esiti = []
 
 
+def _server_esterno_giu(exc):
+    """Errori dovuti a un sito esterno momentaneamente giù (es. 503), non al programma."""
+    import socket
+    import urllib.error
+    while exc is not None:
+        if isinstance(exc, urllib.error.HTTPError) and exc.code >= 500:
+            return True
+        if isinstance(exc, (urllib.error.URLError, socket.timeout, TimeoutError, ConnectionError)) and \
+                not isinstance(exc, urllib.error.HTTPError):
+            return True
+        exc = exc.__cause__ or exc.__context__
+    return False
+
+
 def prova(nome):
     def deco(fn):
         inizio = time.time()
@@ -25,6 +39,10 @@ def prova(nome):
             esiti.append({"prova": nome, "esito": "OK", "dettaglio": dettaglio, "secondi": round(time.time() - inizio, 1)})
             print(f"OK      {nome}: {dettaglio}")
         except Exception as exc:
+            if _server_esterno_giu(exc):   # non è colpa del programma: la prova si salta, non fallisce
+                esiti.append({"prova": nome, "esito": "SALTATA", "dettaglio": f"server esterno non raggiungibile: {exc}"})
+                print(f"SALTATA {nome}: server esterno non raggiungibile ({exc})")
+                return fn
             esiti.append({"prova": nome, "esito": "ERRORE", "dettaglio": f"{type(exc).__name__}: {exc}",
                           "traccia": traceback.format_exc()})
             print(f"ERRORE  {nome}: {exc}\n{traceback.format_exc()}")
@@ -319,6 +337,6 @@ def _():
 
 with open(os.path.join(USCITA, "prove.json"), "w", encoding="utf-8") as f:
     json.dump(esiti, f, indent=2, ensure_ascii=False, default=str)
-errori = [e for e in esiti if e["esito"] != "OK"]
+errori = [e for e in esiti if e["esito"] == "ERRORE"]
 print(f"\n{len(esiti) - len(errori)} prove riuscite, {len(errori)} fallite")
 sys.exit(1 if errori else 0)

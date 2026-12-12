@@ -248,12 +248,43 @@ def librerie(cartella_media, token, log=print):
         if os.path.normcase(p) in percorsi_usati or nome in nomi_usati:
             continue
         log(f"Creo la libreria «{nome}»…")
-        q = urllib.parse.urlencode({"name": nome, "collectionType": tipo, "paths": p, "refreshLibrary": "true"})
-        try:
-            _richiesta("POST", f"/Library/VirtualFolders?{q}",
-                       {"LibraryOptions": {"PreferredMetadataLanguage": "it", "MetadataCountryCode": "IT"}}, token=token)
-        except RuntimeError:   # alcune versioni non vogliono le opzioni: riprovo senza
-            _richiesta("POST", f"/Library/VirtualFolders?{q}", token=token)
+        opzioni = {"PreferredMetadataLanguage": "it", "MetadataCountryCode": "IT"}
+        tentativi = [   # le versioni di Jellyfin vogliono la richiesta in modi un po' diversi
+            (urllib.parse.urlencode({"name": nome, "collectionType": tipo, "refreshLibrary": "true"}),
+             {"LibraryOptions": {**opzioni, "PathInfos": [{"Path": p}]}}),
+            (urllib.parse.urlencode({"name": nome, "collectionType": tipo, "paths": p, "refreshLibrary": "true"}),
+             {"LibraryOptions": opzioni}),
+            (urllib.parse.urlencode({"name": nome, "collectionType": tipo, "paths": p, "refreshLibrary": "true"}), {}),
+        ]
+        errori = []
+        for q, corpo in tentativi:
+            try:
+                _richiesta("POST", f"/Library/VirtualFolders?{q}", corpo, token=token)
+                break
+            except RuntimeError as exc:
+                errori.append(str(exc))
+        else:
+            raise RuntimeError(f"Libreria «{nome}» non creata: {errori[-1]}{registro_jellyfin()}")
+
+
+def registro_jellyfin(righe=25):
+    """Le ultime righe del registro di Jellyfin che parlano di errori (per capire cosa non va)."""
+    for base in (os.environ.get("LOCALAPPDATA", ""), os.environ.get("ProgramData", "")):
+        for rel in (r"jellyfin\log", r"Jellyfin\Server\log"):
+            cartella = os.path.join(base, rel)
+            if not os.path.isdir(cartella):
+                continue
+            files = sorted((os.path.join(cartella, f) for f in os.listdir(cartella)), key=os.path.getmtime)
+            if not files:
+                continue
+            try:
+                with open(files[-1], encoding="utf-8", errors="replace") as f:
+                    testo = f.readlines()
+            except OSError:
+                continue
+            utili = [r.rstrip() for r in testo if "ERR" in r or "Exception" in r or "VirtualFolder" in r]
+            return "\n--- registro Jellyfin ---\n" + "\n".join(utili[-righe:])
+    return ""
 
 
 def aggiorna_librerie():
