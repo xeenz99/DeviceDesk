@@ -219,3 +219,20 @@ def consigli(ids_serie, ids_film, gia_visti=(), quanti=30):
         if len(out[gruppo]) < quanti:
             out[gruppo].append(voce)
     return out
+
+
+def dettagli_film(id_film):
+    """Durata, generi, sfondo e saga di un film: {durata, generi, sfondo, saga: {id, nome} | None}."""
+    d = chiama(f"/movie/{id_film}") or {}
+    saga = d.get("belongs_to_collection") or None
+    return {"durata": d.get("runtime"), "generi": [g["name"] for g in d.get("genres") or []],
+            "sfondo": "https://image.tmdb.org/t/p/w780" + d["backdrop_path"] if d.get("backdrop_path") else None,
+            "saga": {"id": saga["id"], "nome": saga.get("name", "")} if saga else None,
+            "trama": d.get("overview") or ""}
+
+
+def saga(id_saga):
+    """I film di una saga, in ordine di uscita: [_film(...)]."""
+    d = chiama(f"/collection/{id_saga}") or {}
+    parti = [_film(p) for p in d.get("parts") or [] if p.get("release_date")]
+    return sorted(parti, key=lambda f: f["anno"] or "9999")

@@ -22,7 +22,7 @@ from ui.impostazioni import PaginaImpostazioni
 from ui.miniature import Miniature
 from ui.pagine_foto import PaginaCerca, PaginaConverti
 from ui.pagine_pc import PaginaRiepilogo, VistaAvvio, VistaDischi, VistaDriver, VistaSpazio, VistaTemperature
-from ui.pagine_media import (PaginaConsigliati, PaginaLibreria, PaginaRaccolta, PaginaStreaming, PaginaUscite,
+from ui.pagine_media import (PaginaConsigliati, PaginaDaRecuperare, PaginaLibreria, PaginaRaccolta, PaginaStreaming, PaginaUscite,
                               avvia_controllo_uscite, avvia_guardiano_streaming, avvia_raccolta_automatica)
 from ui.pagine_riparazioni import PaginaRiparazioni, PaginaUsato, VistaAvanzata, VistaStress
 from ui.pagine_telefono import VistaBackup, VistaPulizia
@@ -1905,7 +1905,7 @@ NAVIGAZIONE = [
 # la seconda parte del programma: film e serie TV, separata dagli strumenti
 NAVIGAZIONE_MEDIA = [
     (None, [("libreria", "📚", "Libreria"), ("uscite", "📅", "Uscite"), ("consigliati", "✨", "Consigliati"),
-            ("raccolta", "📥", "Raccolta")]),
+            ("da_recuperare", "📝", "Da recuperare"), ("raccolta", "📥", "Raccolta")]),
     ("Guarda", [("streaming", "📺", "TV e streaming"), ("sincronizza", "📲", "Al telefono")]),
 ]
 MODI = {m: (PROGRAMMI[m]["etichetta"], PROGRAMMI[m]["icona"], nav)
@@ -1926,7 +1926,8 @@ PAGINE = {"riepilogo": PaginaRiepilogo, "pc": PaginaPC, "gaming": PaginaGaming, 
           "ottimizza": PaginaOttimizza, "foto": PaginaFoto, "sincronizza": PaginaSincronizza, "cerca": PaginaCerca,
           "converti": PaginaConverti, "impostazioni": PaginaImpostazioni, "riparazioni": PaginaRiparazioni,
           "usato": PaginaUsato, "libreria": PaginaLibreria, "uscite": PaginaUscite, "consigliati": PaginaConsigliati,
-          "streaming": PaginaStreaming, "raccolta": PaginaRaccolta}
+          "streaming": PaginaStreaming, "raccolta": PaginaRaccolta,
+          "da_recuperare": PaginaDaRecuperare}
 
 
 class Pagine(dict):
@@ -2350,7 +2351,8 @@ def giro_di_prova(app, cartella):
     for tema_nome in () if passi else ("Scuro", "Chiaro"):
         passi.append(("tema", tema_nome))
         for chiave in ["riepilogo", "pc", "gaming", "telefoni", "ottimizza", "sincronizza", "foto", "cerca",
-                       "converti", "riparazioni", "usato", "libreria", "uscite", "consigliati", "streaming",
+                       "converti", "riparazioni", "usato", "libreria", "uscite", "consigliati", "streaming", "da_recuperare",
+                       "raccolta",
                        "impostazioni"]:
             passi.append(("pagina", chiave))
             if chiave == "pc" and tema_nome == "Scuro":
@@ -2363,7 +2365,7 @@ def giro_di_prova(app, cartella):
               ("scheda_foto", "Foto_simili"), ("barra", None), ("scheda_foto", "Video_brevi"), ("barra", None),
               ("impostazioni_foto", None), ("demo_riparazione", None), ("tab_rip", "Test all'arrivo"),
               ("tab_rip", "Riparazione"), ("tab_rip", "Accettazione"), ("report_rip", None), ("anteprima_sync", None),
-              ("chiudi_finestre", None), ("libreria_demo", None), ("pagina", "uscite"), ("pagina", "consigliati"),
+              ("chiudi_finestre", None), ("libreria_demo", None), ("pagina", "uscite"), ("pagina", "consigliati"), ("pagina", "da_recuperare"), ("pagina", "raccolta"),
               ("barra", None), ("pagina", "libreria"), ("barra", None), ("stress", None),
               ("massimizza", None), ("pagina", "riepilogo"),
               ("massimizza", None), ("massimizza", None), ("diagnosi", None)]

@@ -107,3 +107,17 @@ def quanti_per_serie(d=None):
     """{chiave serie: numero di episodi visti} (serve ai consigli: pesa di più quello che guardi davvero)."""
     d = d or carica()
     return {k: len(v.get("episodi", {})) for k, v in d["serie"].items()}
+
+
+def film_visto(d, titolo):
+    return catalogo.chiave(titolo) in d["film"]
+
+
+def segna_film(titolo, visto=True, anno=None):
+    d = carica()
+    k = catalogo.chiave(titolo)
+    if visto:
+        d["film"][k] = {"nome": titolo, "anno": anno, "data": "manuale"}
+    else:
+        d["film"].pop(k, None)
+    salva(d)

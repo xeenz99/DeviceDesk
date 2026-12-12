@@ -74,6 +74,14 @@ class Archivio:
             try:
                 self.analisi, self.film = media.analizza_libreria(cartella, avanz, forza)
                 self.quando = dt.datetime.now()
+                from core import da_vedere
+                arrivate = da_vedere.arrivati(self.analisi, self.film)
+                if arrivate:
+                    nomi = [f"{v['nome']} S{v['stagione']:02d}E{v['episodio']:02d}" if v["tipo"] == "episodio"
+                            else v["nome"] for v in arrivate]
+                    self.app.after(0, lambda: self.app.notifica(
+                        "Arrivati dalla tua lista", ", ".join(nomi[:3]) + (f" e altri {len(nomi) - 3}"
+                                                                          if len(nomi) > 3 else "")))
                 mancano = sum(s["mancanti"] for s in self.analisi)
                 self.app.stato(f"Libreria: {len(self.analisi)} serie, {len(self.film)} film"
                                + (f", {mancano} episodi mancanti." if mancano else "."))
@@ -348,11 +356,14 @@ class PaginaLibreria(ctk.CTkFrame):
                 row=0, column=0, pady=60)
             return
         self._elenco()
-        if self.scelta is None and self.arch.analisi:
-            self.scegli(self.arch.analisi[0])
-        elif self.scelta is not None:
+        if self.scelta is None:
+            self.griglia()
+        elif self.scelta.get("film"):
+            f = next((f for f in self.arch.film if f[2] == self.scelta["film"][2]), None)
+            self.scegli_film(f) if f else self.griglia()
+        else:
             nuova = next((s for s in self.arch.analisi if s["nome"] == self.scelta.get("nome")), None)
-            self.scegli(nuova) if nuova else None
+            self.scegli(nuova) if nuova else self.griglia()
         if not self.arch.analisi and not self.arch.film:
             svuota(self.dx)
             vuoto(self.dx, "🎬", "Nessuna serie o film riconosciuto", "Controlla la cartella scelta.").grid(
@@ -373,10 +384,15 @@ class PaginaLibreria(ctk.CTkFrame):
             self._voci_serie(serie)
         if film:
             sezione(self.elenco, f"Film ({len(film)})").pack(anchor="w", padx=8, pady=(12, 2))
-            for titolo, anno, percorso in film:
-                b = ctk.CTkButton(self.elenco, text=f"{titolo}  ({anno})", anchor="w", height=28, fg_color="transparent",
+            from core import visti
+            d = visti.carica()
+            for f in film:
+                titolo, anno, percorso = f
+                scelto = self.scelta is not None and (self.scelta.get("film") or (None, None, None))[2] == percorso
+                b = ctk.CTkButton(self.elenco, text=("✓ " if visti.film_visto(d, titolo) else "") + f"{titolo}  ({anno})",
+                                  anchor="w", height=28, fg_color=CINEMA_SEL if scelto else "transparent",
                                   hover_color=CARD2, text_color=TXT, font=font(12),
-                                  command=lambda p=percorso: os.startfile(p) if hasattr(os, "startfile") else None)
+                                  command=lambda f=f: self.scegli_film(f))
                 b.pack(fill="x", padx=2)
 
     def _voci_serie(self, serie):
@@ -406,18 +422,181 @@ class PaginaLibreria(ctk.CTkFrame):
             for w in (f, l1, r, l2, l3):
                 w.bind("<Button-1>", lambda e, s=s: self.scegli(s))
 
+    def _torna(self):
+        bottone_c(self.dx, "◀  Tutte", self._home, stile="fantasma", width=90, height=26).grid(row=0, column=0,
+                                                                                            sticky="w", pady=(0, 4))
+
+    def _home(self):
+        self.scelta = None
+        self._elenco()
+        self.griglia()
+
+    def griglia(self):
+        """La libreria a colpo d'occhio: locandine grandi di serie, anime e film."""
+        svuota(self.dx)
+        from core import visti
+        d = visti.carica()
+        voci = [("serie", s) for s in self.arch.analisi or [] if not s.get("anime")] + \
+               [("anime", s) for s in self.arch.analisi or [] if s.get("anime")] + \
+               [("film", f) for f in self.arch.film]
+        if not voci:
+            return
+        info_film = getattr(media.analizza_libreria, "film_info", {})
+        cont = ctk.CTkFrame(self.dx, fg_color="transparent")
+        cont.grid(row=0, column=0, sticky="nw")
+        colonne = 5
+        riga_corrente, titolo_prec, r = 0, None, 0
+        for k, (tipo, x) in enumerate(voci):
+            titolo_gruppo = {"serie": "Serie TV", "anime": "Anime", "film": "Film"}[tipo]
+            if titolo_gruppo != titolo_prec:
+                if titolo_prec is not None:
+                    r += 1
+                sezione(cont, titolo_gruppo).grid(row=r, column=0, columnspan=colonne, sticky="w", padx=6,
+                                                     pady=(10, 2))
+                r += 1
+                titolo_prec, riga_corrente = titolo_gruppo, 0
+            col = riga_corrente % colonne
+            if riga_corrente and col == 0:
+                r += 1
+            riga_corrente += 1
+            f = ctk.CTkFrame(cont, fg_color=CARD, corner_radius=12, cursor="hand2")
+            f.grid(row=r, column=col, padx=5, pady=5, sticky="n")
+            img = ctk.CTkLabel(f, text="🎬", width=150, height=220, fg_color=CARD2, corner_radius=10, font=font(26))
+            img.pack(padx=8, pady=(8, 4))
+            if tipo == "film":
+                titolo, anno, percorso = x
+                fi = info_film.get(percorso) or {}
+                if fi.get("immagine"):
+                    mostra_locandina(img, fi["immagine"], (150, 220))
+                nome, sotto = titolo, str(anno)
+                stato, colore = ("✓ visto", DIM) if visti.film_visto(d, titolo) else ("da vedere", CINEMA)
+                azione = lambda e, x=x: self.scegli_film(x)
+            else:
+                i = x["info"]
+                if i.get("immagine"):
+                    mostra_locandina(img, i["immagine"], (150, 220))
+                nome = i.get("nome") or x["nome"]
+                stagioni = sorted(x["locale"])
+                sotto = f"{len(stagioni)} stagion{'e' if len(stagioni) == 1 else 'i'}"
+                if x.get("n_visti"):
+                    sotto += f" · {x['n_visti']} visti"
+                if not x["trovata"]:
+                    stato, colore = "non trovata", WARN
+                elif x["mancanti"]:
+                    stato, colore = f"mancano {x['mancanti']}", BAD
+                else:
+                    stato, colore = "completa", ACC
+                azione = lambda e, x=x: self.scegli(x)
+            l1 = etichetta(f, nome, TXT, 12, True, wraplength=150, justify="center")
+            l1.pack(padx=8)
+            l2 = etichetta(f, sotto, DIM, 11)
+            l2.pack()
+            l3 = etichetta(f, stato, colore, 11, True)
+            l3.pack(pady=(0, 8))
+            for w in (f, img, l1, l2, l3):
+                w.bind("<Button-1>", azione)
+
+    def scegli_film(self, film):
+        """Scheda di un film: locandina, trama, durata, visto, e la sua saga (cosa hai e cosa ti manca)."""
+        from core import da_vedere, visti
+        titolo, anno, percorso = film
+        self.scelta = {"film": film, "nome": None}
+        self._elenco()
+        svuota(self.dx)
+        self._torna()
+        fi = getattr(media.analizza_libreria, "film_info", {}).get(percorso) or {}
+        testa = card(self.dx, corner_radius=14)
+        testa.grid(row=1, column=0, sticky="ew", pady=(0, 8))
+        testa.grid_columnconfigure(1, weight=1)
+        img = ctk.CTkLabel(testa, text="🎬", width=150, height=220, fg_color=CARD2, corner_radius=10, font=font(30))
+        img.grid(row=0, column=0, rowspan=4, padx=14, pady=14, sticky="n")
+        if fi.get("immagine"):
+            mostra_locandina(img, fi["immagine"], (150, 220))
+        etichetta(testa, titolo, TXT, 20, True, anchor="w").grid(row=0, column=1, sticky="w", pady=(14, 0))
+        self.l_film_meta = etichetta(testa, "   ·   ".join(str(x) for x in (anno, f"★ {fi['voto']}" if fi.get("voto")
+                                                                           else None) if x), DIM, 12, anchor="w")
+        self.l_film_meta.grid(row=1, column=1, sticky="w")
+        etichetta(testa, fi.get("trama") or ("Film non trovato online." if tmdb.attivo() else
+                                             "Con la chiave TMDB vedi trama, durata e saga in italiano."),
+                  TXT, 12, anchor="w", wraplength=760, justify="left").grid(row=2, column=1, sticky="nw", pady=(6, 0))
+        basso = ctk.CTkFrame(testa, fg_color="transparent")
+        basso.grid(row=3, column=1, sticky="sw", pady=(6, 14))
+        bottone_c(basso, "▶  Apri", lambda: os.startfile(percorso) if hasattr(os, "startfile") else None, width=100,
+                  height=28).pack(side="left")
+        visto = visti.film_visto(visti.carica(), titolo)
+        bottone_c(basso, "✓ Visto (togli)" if visto else "Segna come visto",
+                  lambda: (visti.segna_film(titolo, not visto, anno), self.scegli_film(film)), primario=False,
+                  width=150, height=28).pack(side="left", padx=8)
+        if fi.get("url"):
+            bottone_c(basso, "Scheda TMDB", lambda: webbrowser.open(fi["url"]), stile="fantasma", width=110,
+                      height=28).pack(side="left")
+        if not fi.get("id"):
+            return
+        area_saga = ctk.CTkFrame(self.dx, fg_color="transparent")
+        area_saga.grid(row=2, column=0, sticky="ew")
+
+        def lavora():
+            try:
+                det = tmdb.dettagli_film(fi["id"])
+                parti = tmdb.saga(det["saga"]["id"]) if det.get("saga") else []
+                tmdb.salva_cache()
+            except Exception:
+                logging.exception("saga")
+                return
+
+            def metti():
+                if not area_saga.winfo_exists():
+                    return
+                meta = [str(anno)] + ([f"{det['durata'] // 60}h {det['durata'] % 60:02d}m"] if det.get("durata") else [])
+                meta += [f"★ {fi['voto']}"] if fi.get("voto") else []
+                meta += [", ".join(det.get("generi", [])[:3])] if det.get("generi") else []
+                self.l_film_meta.configure(text="   ·   ".join(m for m in meta if m))
+                if not parti:
+                    return
+                hai = {catalogo.chiave(t) for t, _, _ in self.arch.film}
+                f = card(area_saga, corner_radius=12)
+                f.pack(fill="x", pady=3)
+                riga = ctk.CTkFrame(f, fg_color="transparent")
+                riga.pack(fill="x", padx=14, pady=(10, 4))
+                etichetta(riga, det["saga"]["nome"], TXT, 14, True).pack(side="left")
+                manca = [p for p in parti if catalogo.chiave(p["titolo"]) not in hai and p["id"] != fi["id"]]
+                pillola(riga, f"ne hai {len(parti) - len(manca)} di {len(parti)}", ACC if not manca else BAD).pack(
+                    side="left", padx=8)
+                if manca:
+                    bottone_c(riga, "+ Mancanti in lista", lambda: (da_vedere.aggiungi(*[
+                        {"tipo": "film", "nome": p["titolo"], "anno": p["anno"], "immagine": p["immagine"],
+                         "trama": p["trama"], "url": p["url"]} for p in manca]), self.app.stato(
+                        f"Aggiunti {len(manca)} film alla lista «Da recuperare»")), stile="fantasma", width=150,
+                        height=24).pack(side="right")
+                g = ctk.CTkFrame(f, fg_color="transparent")
+                g.pack(fill="x", padx=10, pady=(0, 10))
+                for k, p in enumerate(parti):
+                    c = ctk.CTkFrame(g, fg_color=CARD2, corner_radius=10)
+                    c.grid(row=0, column=k, padx=4, sticky="n")
+                    im = ctk.CTkLabel(c, text="🎬", width=100, height=146, fg_color=CARD, corner_radius=8)
+                    im.pack(padx=6, pady=(6, 2))
+                    if p.get("immagine"):
+                        mostra_locandina(im, p["immagine"], (100, 146))
+                    ce = catalogo.chiave(p["titolo"]) in hai or p["id"] == fi["id"]
+                    etichetta(c, p["titolo"], TXT, 11, True, wraplength=100, justify="center").pack(padx=4)
+                    etichetta(c, f"{p['anno']}  ·  " + ("✓ ce l'hai" if ce else "manca"), ACC if ce else BAD,
+                              10).pack(pady=(0, 6))
+            self.after(0, metti)
+        threading.Thread(target=lavora, daemon=True).start()
+
     def scegli(self, s):
         self.scelta = s
         self._elenco()
         svuota(self.dx)
+        self._torna()
         i = s["info"]
         testa = card(self.dx, corner_radius=14)
-        testa.grid(row=0, column=0, sticky="ew", pady=(0, 8))
+        testa.grid(row=1, column=0, sticky="ew", pady=(0, 8))
         testa.grid_columnconfigure(1, weight=1)
-        img = ctk.CTkLabel(testa, text="🎬", width=120, height=170, fg_color=CARD2, corner_radius=10, font=font(30))
+        img = ctk.CTkLabel(testa, text="🎬", width=150, height=220, fg_color=CARD2, corner_radius=10, font=font(30))
         img.grid(row=0, column=0, rowspan=4, padx=14, pady=14, sticky="n")
         if i.get("immagine"):
-            mostra_locandina(img, i["immagine"])
+            mostra_locandina(img, i["immagine"], (150, 220))
         etichetta(testa, i.get("nome") or s["nome"], TXT, 20, True, anchor="w").grid(row=0, column=1, sticky="w",
                                                                                    pady=(14, 0))
         meta = [x for x in (i.get("anno"), i.get("rete"), i.get("stato"),
@@ -438,7 +617,7 @@ class PaginaLibreria(ctk.CTkFrame):
             bottone_c(basso, "Apri su TVmaze", lambda: webbrowser.open(i["url"]), stile="fantasma", width=130,
                     height=26).pack(side="left", padx=8)
 
-        r = 1
+        r = 2
         for st, v in s["stagioni"].items():
             if not v["hai"] and not v["arrivo"] and not v["totale"]:
                 continue
@@ -457,6 +636,10 @@ class PaginaLibreria(ctk.CTkFrame):
                 pillola(riga, f"{len(v['hai'])} di {v['totale']}  ✓", ACC).pack(side="left", padx=8)
             if v["arrivo"]:
                 pillola(riga, f"{len(v['arrivo'])} in arrivo", CINEMA).pack(side="left")
+            da_prendere = v["mancano"] + v["arrivo"]
+            if da_prendere:
+                bottone_c(riga, "+ Lista", lambda s=s, st=st, dp=da_prendere: self._in_lista(s, st, dp),
+                          stile="fantasma", width=70, height=24).pack(side="right", padx=(4, 0))
             visti_st = set(v.get("visti", []))
             usciti = set(v["hai"]) | {m[0] for m in v["mancano"]} | {m[0] for m in v.get("visti_senza_file", [])}
             if usciti and not usciti <= visti_st:
@@ -494,6 +677,14 @@ class PaginaLibreria(ctk.CTkFrame):
                 ctk.CTkFrame(f, height=6, fg_color="transparent").pack()
 
 
+    def _in_lista(self, s, st, episodi):
+        from core import da_vedere
+        n = da_vedere.aggiungi(*[{"tipo": "episodio", "nome": s["nome"], "stagione": st, "episodio": e[0],
+                                  "titolo": e[1], "uscita": e[2], "immagine": s["info"].get("immagine")}
+                                 for e in episodi])
+        self.app.stato(f"Aggiunti {n} episodi di {s['nome']} alla lista «Da recuperare»" if n else
+                       "Erano già tutti nella lista «Da recuperare»")
+
     def _segna_tutti(self, s, st, episodi, visto):
         from core import visti
         d = visti.carica()
@@ -501,6 +692,79 @@ class PaginaLibreria(ctk.CTkFrame):
             visti.segna(s["nome"], st, n, visto, d=d)
         visti.salva(d)
         self.arch.segna(s["nome"], st, episodi[0], visto)
+
+
+# =========================================================================== da recuperare
+class PaginaDaRecuperare(ctk.CTkFrame):
+    """La tua lista: episodi, serie e film da procurarti o da guardare. Quando arrivano te lo dico."""
+
+    def __init__(self, master, app):
+        super().__init__(master, fg_color="transparent")
+        self.app = app
+        self.arch = archivio(app)
+        self.arch.ascoltatori.append(self.mostra)
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(1, weight=1)
+        testa = intestazione(self, "Da recuperare", "La tua lista: aggiungi dalla Libreria (episodi mancanti, film di "
+                                                    "una saga) o dai Consigliati. Quando arrivano li tolgo e ti avviso.")
+        testa.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        self.area = ctk.CTkScrollableFrame(self, fg_color="transparent", scrollbar_button_color=LINE2)
+        self.area.grid(row=1, column=0, sticky="nsew")
+        self.area.grid_columnconfigure(0, weight=1)
+        self.mostra()
+
+    def mostra(self):
+        from core import da_vedere
+        if not self.winfo_exists():
+            return
+        svuota(self.area)
+        voci = da_vedere.elenco()
+        if not voci:
+            return vuoto(self.area, "📝", "La lista è vuota", "Nella Libreria premi «+ Lista» accanto agli episodi che "
+                                                             "mancano, oppure «+ Da vedere» nei Consigliati.").grid(
+                row=0, column=0, pady=60)
+        oggi = dt.date.today()
+        gruppi = {}
+        for v in voci:
+            gruppi.setdefault((v["tipo"], v["nome"]), []).append(v)
+        ordine = sorted(gruppi.items(), key=lambda kv: ({"episodio": 0, "serie": 1, "film": 2}[kv[0][0]],
+                                                        kv[0][1].lower()))
+        for r, ((tipo, nome), lista) in enumerate(ordine):
+            f = card(self.area, corner_radius=12)
+            f.grid(row=r, column=0, sticky="ew", pady=3)
+            img = ctk.CTkLabel(f, text="🎬", width=60, height=88, fg_color=CARD2, corner_radius=8)
+            img.pack(side="left", padx=10, pady=8)
+            if lista[0].get("immagine"):
+                mostra_locandina(img, lista[0]["immagine"], (60, 88))
+            centro = ctk.CTkFrame(f, fg_color="transparent")
+            centro.pack(side="left", fill="x", expand=True, pady=8)
+            sotto = {"episodio": f"{len(lista)} episod{'io' if len(lista) == 1 else 'i'}", "serie": "Serie da iniziare",
+                     "film": f"Film · {lista[0].get('anno') or ''}"}[tipo]
+            etichetta(centro, nome, TXT, 14, True, anchor="w").pack(anchor="w")
+            etichetta(centro, sotto, DIM, 11, anchor="w").pack(anchor="w")
+            if tipo == "episodio":
+                testi = []
+                for v in sorted(lista, key=lambda x: (x["stagione"], x["episodio"])):
+                    t = f"S{v['stagione']:02d}E{v['episodio']:02d}"
+                    try:
+                        u = dt.date.fromisoformat(v["uscita"]) if v.get("uscita") else None
+                    except ValueError:
+                        u = None
+                    if u and u > oggi:
+                        t += f" (esce {data_it(u)})"
+                    testi.append(t)
+                etichetta(centro, "  ·  ".join(testi), CINEMA, 12, anchor="w", wraplength=760, justify="left").pack(
+                    anchor="w", pady=(2, 0))
+            elif lista[0].get("trama"):
+                etichetta(centro, lista[0]["trama"][:220], DIM, 11, anchor="w", wraplength=760, justify="left").pack(
+                    anchor="w", pady=(2, 0))
+            dx = ctk.CTkFrame(f, fg_color="transparent")
+            dx.pack(side="right", padx=10)
+            if lista[0].get("url"):
+                bottone_c(dx, "Scheda", lambda u=lista[0]["url"]: webbrowser.open(u), stile="fantasma", width=80,
+                          height=26).pack(pady=2)
+            bottone_c(dx, "Togli", lambda ids=[v["id"] for v in lista]: (da_vedere.togli(*ids), self.mostra()),
+                      primario=False, width=80, height=26).pack(pady=2)
 
 
 # =========================================================================== uscite
@@ -656,9 +920,19 @@ class PaginaConsigliati(ctk.CTkFrame):
             if i.get("trama"):
                 etichetta(f, i["trama"][:200] + ("…" if len(i["trama"]) > 200 else ""), DIM, 11, wraplength=230,
                           justify="left").pack(padx=10, pady=(4, 4))
+            az = ctk.CTkFrame(f, fg_color="transparent")
+            az.pack(pady=(0, 10))
+            voce = {"tipo": "film" if scelta == "Film" else "serie", "nome": i.get("nome") or i.get("titolo", ""),
+                    "anno": i.get("anno"), "immagine": i.get("immagine"), "trama": i.get("trama", ""),
+                    "url": i.get("url")}
+            from core import da_vedere
+            gia = da_vedere.contiene(voce)
+            b = bottone_c(az, "✓ In lista" if gia else "+ Da vedere", None, primario=not gia, width=100, height=26)
+            b.configure(command=lambda v=voce, b=b: (da_vedere.aggiungi(v), b.configure(text="✓ In lista")))
+            b.pack(side="left", padx=3)
             if i.get("url"):
-                bottone_c(f, "Scheda", lambda u=i["url"]: webbrowser.open(u), stile="fantasma", width=90, height=26
-                          ).pack(pady=(0, 10))
+                bottone_c(az, "Scheda", lambda u=i["url"]: webbrowser.open(u), stile="fantasma", width=80, height=26
+                          ).pack(side="left", padx=3)
 
 
 # =========================================================================== avvisi in sottofondo
