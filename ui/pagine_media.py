@@ -12,10 +12,17 @@ from PIL import Image
 
 from core import catalogo, impostazioni, media, sincronizza
 from ui import tema
-from ui.tema import (ACC, BAD, CARD, CARD2, CARD_SEL, DIM, LINE2, PRIM, TXT, WARN, bottone, campo, card, etichetta,
-                     font, intestazione, pillola, sezione, vuoto)
+from ui.tema import (ACC, BAD, CARD, CARD2, CINEMA, CINEMA_H, CINEMA_SEL, DIM, LINE2, TXT, WARN, bottone, campo, card,
+                     etichetta, font, intestazione, pillola, sezione, vuoto)
 
-APP = "DeviceDesk"
+APP = "DeviceDesk Cinema"
+
+
+def bottone_c(master, testo, cmd, **kw):
+    """Pulsante principale nel colore di Cinema."""
+    if kw.get("stile") in (None, "primario") and kw.get("primario", True):
+        kw["colori"] = dict(fg_color=CINEMA, hover_color=CINEMA_H)
+    return bottone(master, testo, cmd, **kw)
 
 
 def svuota(w):
@@ -109,7 +116,7 @@ def cartella_vuota(master, app, poi):
     f = vuoto(master, "🎬", "Scegli la cartella dei tuoi film e serie",
               "La stessa che passi al telefono va benissimo. DeviceDesk riconosce serie, stagioni ed episodi "
               "anche se i nomi sono disordinati.")
-    b = bottone(f, "Scegli la cartella…", lambda: scegli_cartella(app, poi), width=200)
+    b = bottone_c(f, "Scegli la cartella…", lambda: scegli_cartella(app, poi), width=200)
     b.pack(pady=12)
     return f
 
@@ -133,12 +140,12 @@ class PaginaLibreria(ctk.CTkFrame):
         self.scelta = None
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(1, weight=1)
-        testa = intestazione(self, "Libreria", "Le tue serie e i tuoi film: episodi che hai, quelli che mancano e "
+        testa = intestazione(self, "Libreria", "Serie TV, anime e film: episodi che hai, quelli che mancano e "
                                               "quelli in arrivo.")
         testa.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 10))
-        self.b_agg = bottone(testa.azioni, "⟳  Aggiorna", lambda: self.arch.carica(forza=True), width=130)
+        self.b_agg = bottone_c(testa.azioni, "⟳  Aggiorna", lambda: self.arch.carica(forza=True), width=130)
         self.b_agg.pack(side="right")
-        bottone(testa.azioni, "Cartella…", lambda: scegli_cartella(app), primario=False, width=110).pack(side="right",
+        bottone_c(testa.azioni, "Cartella…", lambda: scegli_cartella(app), primario=False, width=110).pack(side="right",
                                                                                                          padx=8)
         self.l_cart = etichetta(testa.azioni, "", DIM, 12)
         self.l_cart.pack(side="right", padx=8)
@@ -187,12 +194,27 @@ class PaginaLibreria(ctk.CTkFrame):
         svuota(self.elenco)
         testo = self.e_cerca.get().strip().lower()
         analisi = self.arch.analisi or []
-        serie = [s for s in analisi if testo in s["nome"].lower()]
+        tutte = [s for s in analisi if testo in s["nome"].lower()]
         film = [f for f in self.arch.film if testo in f[0].lower()]
-        sezione(self.elenco, f"Serie TV ({len(serie)})").pack(anchor="w", padx=8, pady=(4, 2))
+        gruppi = [("Serie TV", [s for s in tutte if not s.get("anime")]), ("Anime", [s for s in tutte if s.get("anime")])]
+        for titolo, serie in gruppi:
+            if not serie and titolo == "Anime":
+                continue
+            sezione(self.elenco, f"{titolo} ({len(serie)})").pack(anchor="w", padx=8, pady=(4 if titolo == "Serie TV"
+                                                                                        else 12, 2))
+            self._voci_serie(serie)
+        if film:
+            sezione(self.elenco, f"Film ({len(film)})").pack(anchor="w", padx=8, pady=(12, 2))
+            for titolo, anno, percorso in film:
+                b = ctk.CTkButton(self.elenco, text=f"{titolo}  ({anno})", anchor="w", height=28, fg_color="transparent",
+                                  hover_color=CARD2, text_color=TXT, font=font(12),
+                                  command=lambda p=percorso: os.startfile(p) if hasattr(os, "startfile") else None)
+                b.pack(fill="x", padx=2)
+
+    def _voci_serie(self, serie):
         for s in serie:
             scelta = self.scelta is not None and s["nome"] == self.scelta.get("nome")
-            f = ctk.CTkFrame(self.elenco, fg_color=CARD_SEL if scelta else "transparent", corner_radius=10,
+            f = ctk.CTkFrame(self.elenco, fg_color=CINEMA_SEL if scelta else "transparent", corner_radius=10,
                              cursor="hand2")
             f.pack(fill="x", pady=1)
             l1 = etichetta(f, s["nome"], TXT, 13, True, anchor="w")
@@ -214,13 +236,6 @@ class PaginaLibreria(ctk.CTkFrame):
             l3.pack(side="right")
             for w in (f, l1, r, l2, l3):
                 w.bind("<Button-1>", lambda e, s=s: self.scegli(s))
-        if film:
-            sezione(self.elenco, f"Film ({len(film)})").pack(anchor="w", padx=8, pady=(12, 2))
-            for titolo, anno, percorso in film:
-                b = ctk.CTkButton(self.elenco, text=f"{titolo}  ({anno})", anchor="w", height=28, fg_color="transparent",
-                                  hover_color=CARD2, text_color=TXT, font=font(12),
-                                  command=lambda p=percorso: os.startfile(p) if hasattr(os, "startfile") else None)
-                b.pack(fill="x", padx=2)
 
     def scegli(self, s):
         self.scelta = s
@@ -248,10 +263,10 @@ class PaginaLibreria(ctk.CTkFrame):
         basso.grid(row=3, column=1, sticky="sw", pady=(6, 14))
         p = i.get("prossimo")
         if p:
-            pillola(basso, f"Prossimo: S{p[0]:02d}E{p[1]:02d} · {data_it(p[3])} ({fra_giorni(p[3])})", PRIM).pack(
+            pillola(basso, f"Prossimo: S{p[0]:02d}E{p[1]:02d} · {data_it(p[3])} ({fra_giorni(p[3])})", CINEMA).pack(
                 side="left")
         if i.get("url"):
-            bottone(basso, "Apri su TVmaze", lambda: webbrowser.open(i["url"]), stile="fantasma", width=130,
+            bottone_c(basso, "Apri su TVmaze", lambda: webbrowser.open(i["url"]), stile="fantasma", width=130,
                     height=26).pack(side="left", padx=8)
 
         r = 1
@@ -272,14 +287,14 @@ class PaginaLibreria(ctk.CTkFrame):
             else:
                 pillola(riga, f"{len(v['hai'])} di {v['totale']}  ✓", ACC).pack(side="left", padx=8)
             if v["arrivo"]:
-                pillola(riga, f"{len(v['arrivo'])} in arrivo", PRIM).pack(side="left")
+                pillola(riga, f"{len(v['arrivo'])} in arrivo", CINEMA).pack(side="left")
             griglia = ctk.CTkFrame(f, fg_color="transparent")
             griglia.pack(fill="x", padx=12, pady=(0, 6))
             numeri = sorted(set(v["hai"]) | {m[0] for m in v["mancano"]} | {a[0] for a in v["arrivo"]})
             mancanti = {m[0] for m in v["mancano"]}
             arrivo = {a[0] for a in v["arrivo"]}
             for j, n in enumerate(numeri):
-                col = BAD if n in mancanti else PRIM if n in arrivo else ACC
+                col = BAD if n in mancanti else CINEMA if n in arrivo else ACC
                 ctk.CTkLabel(griglia, text=f"{n}", width=38, height=26, corner_radius=7, font=font(11, True),
                              fg_color=tema.tinta(col, .2), text_color=col).grid(row=j // 20, column=j % 20, padx=2,
                                                                                  pady=2)
@@ -304,7 +319,7 @@ class PaginaUscite(ctk.CTkFrame):
         testa = intestazione(self, "Uscite", "Episodi delle tue serie usciti da poco che non hai, e quelli in arrivo. "
                                              "Ti avviso con una notifica quando esce qualcosa.")
         testa.grid(row=0, column=0, sticky="ew", pady=(0, 10))
-        bottone(testa.azioni, "⟳  Aggiorna", lambda: self.arch.carica(forza=True), width=130).pack(side="right")
+        bottone_c(testa.azioni, "⟳  Aggiorna", lambda: self.arch.carica(forza=True), width=130).pack(side="right")
         self.area = ctk.CTkScrollableFrame(self, fg_color="transparent", scrollbar_button_color=LINE2)
         self.area.grid(row=1, column=0, sticky="nsew")
         self.area.grid_columnconfigure((0, 1), weight=1)
@@ -323,7 +338,7 @@ class PaginaUscite(ctk.CTkFrame):
         recenti, arrivo = media.uscite(self.arch.analisi, giorni_passati=30)
         for col, (titolo, voci, colore, vuoto_testo) in enumerate((
                 ("Usciti e non li hai (ultimi 30 giorni)", recenti, BAD, "Niente: sei in pari con le tue serie 👍"),
-                ("In arrivo", arrivo, PRIM, "Nessun episodio annunciato per le tue serie."))):
+                ("In arrivo", arrivo, CINEMA, "Nessun episodio annunciato per le tue serie."))):
             f = card(self.area, corner_radius=12)
             f.grid(row=0, column=col, sticky="new", padx=(0 if col == 0 else 6, 6 if col == 0 else 0))
             sezione(f, titolo).pack(anchor="w", padx=14, pady=(12, 6))
@@ -363,7 +378,7 @@ class PaginaConsigliati(ctk.CTkFrame):
         self.grid_rowconfigure(1, weight=1)
         testa = intestazione(self, "Consigliati", "Serie in onda adesso con i generi che guardi di più e un buon voto.")
         testa.grid(row=0, column=0, sticky="ew", pady=(0, 10))
-        bottone(testa.azioni, "⟳  Altri consigli", lambda: self.calcola(forza=True), width=150).pack(side="right")
+        bottone_c(testa.azioni, "⟳  Altri consigli", lambda: self.calcola(forza=True), width=150).pack(side="right")
         self.area = ctk.CTkScrollableFrame(self, fg_color="transparent", scrollbar_button_color=LINE2)
         self.area.grid(row=1, column=0, sticky="nsew")
         for c in range(4):
@@ -422,12 +437,12 @@ class PaginaConsigliati(ctk.CTkFrame):
                                 if x)
             etichetta(f, meta, DIM, 11).pack()
             if c["perche"]:
-                etichetta(f, "Come le tue: " + ", ".join(c["perche"][:3]), PRIM, 11, wraplength=230).pack(pady=(2, 0))
+                etichetta(f, "Come le tue: " + ", ".join(c["perche"][:3]), CINEMA, 11, wraplength=230).pack(pady=(2, 0))
             if i.get("trama"):
                 etichetta(f, i["trama"][:180] + ("…" if len(i["trama"]) > 180 else ""), DIM, 11, wraplength=230,
                           justify="left").pack(padx=10, pady=(4, 4))
             if i.get("url"):
-                bottone(f, "Scheda", lambda u=i["url"]: webbrowser.open(u), stile="fantasma", width=90, height=26
+                bottone_c(f, "Scheda", lambda u=i["url"]: webbrowser.open(u), stile="fantasma", width=90, height=26
                         ).pack(pady=(0, 10))
 
 

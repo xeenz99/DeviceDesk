@@ -15,7 +15,7 @@ import re
 
 VIDEO = {".mkv", ".mp4", ".avi", ".m4v", ".mov", ".wmv", ".ts", ".webm", ".mpg", ".mpeg", ".flv", ".3gp"}
 SOTTOTITOLI = {".srt", ".sub", ".ass", ".ssa", ".vtt", ".idx"}
-CARTELLA_SERIE, CARTELLA_FILM = "Serie TV", "Film"
+CARTELLA_SERIE, CARTELLA_FILM, CARTELLA_ANIME = "Serie TV", "Film", "Anime"
 
 ETICHETTE = (r"2160p|1080p|1080i|720p|576p|480p|4k|uhd|hdr10\+?|hdr|dv|sdr|x264|x265|h ?264|h ?265|hevc|avc|xvid|divx|"
              r"web ?dl|webdl|webrip|web|bluray|blu ray|brrip|bdrip|bd ?rip|dvdrip|dvd|hdtv|hdrip|tvrip|satrip|dlmux|"
@@ -202,6 +202,7 @@ def _episodio(info, cartelle, prima, dopo, stagione, ep, fine):
         titolo = ""
     if titolo and (RE_ANNO.fullmatch(titolo) or len(titolo) > 70 or titolo.isdigit()):
         titolo = ""
+    info = {**info, "anime": any(c.strip().lower() in ("anime", "animes", "cartoni giapponesi") for c in cartelle)}
     return {**info, "tipo": "episodio", "serie": maiuscole(serie) or "Serie senza nome", "stagione": stagione,
             "episodio": ep, "fine": fine if fine and fine > ep else None, "titolo": maiuscole(titolo)}
 
@@ -231,6 +232,9 @@ def nuovi_nomi(percorsi, titoli=True, online=False):
         # il più usato; a parità quello con le maiuscole sistemate e più lungo
         return max(conti.items(), key=lambda kv: (kv[1], kv[0] != kv[0].lower(), len(kv[0])))[0]
 
+    # se almeno un file di una serie sta in una cartella «Anime», tutta la serie è un anime
+    anime = {chiave(a["serie"]) for a in analisi.values() if a["tipo"] == "episodio" and a.get("anime")}
+    anime |= {chiave(bel_nome(a["serie"])) for a in analisi.values() if a["tipo"] == "episodio" and a.get("anime")}
     out, usati = {}, set()
     for rel in sorted(percorsi):
         a = analisi[rel]
@@ -238,7 +242,8 @@ def nuovi_nomi(percorsi, titoli=True, online=False):
             serie = _sicuro(bel_nome(a["serie"]))
             codice = f"S{a['stagione']:02d}E{a['episodio']:02d}" + (f"-E{a['fine']:02d}" if a.get("fine") else "")
             nome = f"{serie} - {codice}" + (f" - {a['titolo']}" if titoli and a.get("titolo") else "")
-            cartella = f"{CARTELLA_SERIE}/{serie}/Stagione {a['stagione']:02d}"
+            radice = CARTELLA_ANIME if a.get("anime") or chiave(serie) in anime else CARTELLA_SERIE
+            cartella = f"{radice}/{serie}/Stagione {a['stagione']:02d}"
         elif a["tipo"] == "film":
             nome = f"{a['titolo']} ({a['anno']})"
             cartella = CARTELLA_FILM
@@ -343,7 +348,7 @@ def riassunto(mappa):
         parti = nuovo.split("/")
         if vecchio == nuovo:
             invariati += 1
-        elif parti[0] == CARTELLA_SERIE and len(parti) >= 4:
+        elif parti[0] in (CARTELLA_SERIE, CARTELLA_ANIME) and len(parti) >= 4:
             if os.path.splitext(parti[-1])[1].lower() in VIDEO:
                 serie[parti[1]][parti[2]] += 1
         elif parti[0] == CARTELLA_FILM and os.path.splitext(parti[-1])[1].lower() in VIDEO:

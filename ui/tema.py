@@ -25,6 +25,9 @@ ACC_H = ("#0f8058", "#2fbf81")
 WARN = ("#c7700f", "#ffb347")
 BAD = ("#d93b41", "#ff6b6b")
 CARD_SEL = ("#e9ecff", "#1b2140")   # elemento selezionato
+CINEMA = ("#d9481f", "#ff7a45")     # colore della parte «Cinema» (film, serie e anime)
+CINEMA_H = ("#bf3d17", "#f2672f")
+CINEMA_SEL = ("#fdeee8", "#2a1a14")
 BIANCO = ("#ffffff", "#ffffff")
 
 _osservatori = []   # funzioni da richiamare quando cambia il tema (grafici disegnati a mano)

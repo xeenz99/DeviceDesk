@@ -14,6 +14,7 @@ from PIL import Image, ImageOps
 from core import (aggiornamenti, android, catalogo, debloat, diagnosi, gaming, impostazioni, ios, organizer, revisione, sfondo,
                   sincronizza, soggetti, strumenti, windows_diag)
 
+from core.programmi import PROGRAMMI
 from core.versione import VERSIONE
 from ui import tema
 from ui.finestra import BarraTitolo, colora_cornice, integra
@@ -1898,7 +1899,20 @@ NAVIGAZIONE_MEDIA = [
     (None, [("libreria", "📚", "Libreria"), ("uscite", "📅", "Uscite"), ("consigliati", "✨", "Consigliati")]),
     ("Telefono", [("sincronizza", "📲", "Al telefono")]),
 ]
-MODI = {"strumenti": ("🛠  Strumenti", "🛠", NAVIGAZIONE), "media": ("🎬  Film e serie", "🎬", NAVIGAZIONE_MEDIA)}
+MODI = {m: (PROGRAMMI[m]["etichetta"], PROGRAMMI[m]["icona"], nav)
+        for m, nav in (("strumenti", NAVIGAZIONE), ("media", NAVIGAZIONE_MEDIA))}
+# «DeviceDesk.exe --solo media» (o strumenti): mostra solo uno dei due programmi
+
+
+def _solo():
+    args = sys.argv[1:]
+    for i, a in enumerate(args):
+        if a.startswith("--solo"):
+            return a.split("=", 1)[1] if "=" in a else (args[i + 1] if i + 1 < len(args) else "")
+    return ""
+
+
+SOLO = _solo() if _solo() in MODI else ""
 PAGINE = {"riepilogo": PaginaRiepilogo, "pc": PaginaPC, "gaming": PaginaGaming, "telefoni": PaginaTelefoni,
           "ottimizza": PaginaOttimizza, "foto": PaginaFoto, "sincronizza": PaginaSincronizza, "cerca": PaginaCerca,
           "converti": PaginaConverti, "impostazioni": PaginaImpostazioni, "riparazioni": PaginaRiparazioni,
@@ -1961,9 +1975,12 @@ class App(ctk.CTk):
                                               height=32, font=font(12, True), corner_radius=9, border_width=3,
                                               fg_color=CARD2, unselected_color=CARD2, unselected_hover_color=LINE,
                                               selected_color=PRIM, selected_hover_color=PRIM_H, text_color=TXT)
-        self.sw_modo.pack(fill="x", padx=12, pady=(0, 6))
+        if not SOLO:
+            self.sw_modo.pack(fill="x", padx=12, pady=(0, 6))
         self.nav = {}
         for modo, (_, _, navigazione) in MODI.items():
+            if SOLO and modo != SOLO:
+                continue
             f = ctk.CTkFrame(sb, fg_color="transparent")
             self.nav[modo] = f
             for sez, voci in navigazione:
@@ -1976,7 +1993,7 @@ class App(ctk.CTk):
                     self.modo_voci[chiave] = modo
         self.modo = None
         self.ultima = {"strumenti": "riepilogo", "media": "libreria"}
-        self._mostra_modo(self.imp.get("modo", "strumenti") if self.imp.get("modo") in MODI else "strumenti")
+        self._mostra_modo(SOLO or (self.imp.get("modo") if self.imp.get("modo") in MODI else "strumenti"))
         basso = ctk.CTkFrame(sb, fg_color="transparent")
         basso.pack(side="bottom", fill="x", padx=12, pady=12)
         self.b_agg = ctk.CTkButton(basso, text=f"Versione {VERSIONE}  ·  ⟳ Aggiornamenti", height=28, corner_radius=8,
@@ -2089,11 +2106,24 @@ class App(ctk.CTk):
     def _mostra_modo(self, modo):
         if modo == self.modo:
             return
+        if modo not in self.nav:
+            return
         for m, f in self.nav.items():
             f.pack_forget()
-        self.nav[modo].pack(fill="x", after=self.sw_modo)
+        if SOLO:
+            self.nav[modo].pack(fill="x", after=self.logo)
+        else:
+            self.nav[modo].pack(fill="x", after=self.sw_modo)
         self.modo = modo
         self.sw_modo.set(MODI[modo][1] if self.barra_compatta_attiva() else MODI[modo][0])
+        # ogni programma ha nome, logo e colore suoi
+        p = PROGRAMMI[modo]
+        self.accento = p["colore"]
+        self.logo_quadrato.configure(text=p["lettera"], fg_color=p["colore"])
+        self.logo_nome.configure(text=p["nome"])
+        self.logo_motto.configure(text=p["motto"])
+        self.sw_modo.configure(selected_color=p["colore"], selected_hover_color=p["colore_h"])
+        self.title(p["nome"])
 
     def barra_compatta_attiva(self):
         return getattr(self, "barra_compatta", False)
@@ -2116,10 +2146,11 @@ class App(ctk.CTk):
                     p.grid_forget()
             pagina.grid(row=0, column=0, sticky="nsew")
             self.attuale = pagina
+        acc = getattr(self, "accento", PRIM)
         for k, b in self.voci.items():
             attiva = k == chiave
-            b.configure(fg_color=tema.tinta(PRIM, .14, SIDEBAR) if attiva else "transparent",
-                        text_color=PRIM if attiva else TXT, font=font(13, attiva))
+            b.configure(fg_color=tema.tinta(acc, .14, SIDEBAR) if attiva else "transparent",
+                        text_color=acc if attiva else TXT, font=font(13, attiva))
         if scheda and hasattr(pagina, "mostra_scheda"):
             pagina.mostra_scheda(scheda)
 
@@ -2387,6 +2418,7 @@ def giro_di_prova(app, cartella):
                 pg.pc.set(d)
                 pg.ordina.set(True)
                 fin = FinestraAnteprima(pg, d, True, lambda *_: None)
+                app._finestra_prova = fin
                 fin.geometry(f"900x620+{app.winfo_rootx() + 260}+{app.winfo_rooty() + 120}")
                 attesa = 2500
             elif tipo == "libreria_demo":
@@ -2397,9 +2429,9 @@ def giro_di_prova(app, cartella):
                 archivio(app).carica()
                 attesa = 25000
             elif tipo == "chiudi_finestre":
-                for w in app.winfo_children():
-                    if isinstance(w, ctk.CTkToplevel):
-                        w.destroy()
+                fin = getattr(app, "_finestra_prova", None)
+                if fin is not None and fin.winfo_exists():
+                    fin.destroy()
                 attesa = 500
             elif tipo == "demo_riparazione":
                 _scheda_di_prova(app)

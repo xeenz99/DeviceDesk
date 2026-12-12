@@ -19,7 +19,7 @@ from core.sincronizza import elenco_locale
 
 API = "https://api.tvmaze.com"
 DURATA_CACHE = 12 * 3600
-RE_EPISODIO_NUOVO = re.compile(r"^Serie TV/([^/]+)/Stagione (\d+)/.* - S(\d+)E(\d+)(?:-E(\d+))?", re.I)
+RE_EPISODIO_NUOVO = re.compile(r"^(Serie TV|Anime)/([^/]+)/Stagione (\d+)/.* - S(\d+)E(\d+)(?:-E(\d+))?", re.I)
 RE_FILM_NUOVO = re.compile(r"^Film/(.+) \((\d{4})\)", re.I)
 
 
@@ -30,13 +30,16 @@ def libreria(cartella, online=False):
     locali = elenco_locale(cartella)
     mappa = catalogo.nuovi_nomi_cartella(cartella, list(locali), True, online)
     serie, film = {}, []
+    libreria.anime = set()
     for rel, nuovo in mappa.items():
         if os.path.splitext(nuovo)[1].lower() not in catalogo.VIDEO:
             continue
         m = RE_EPISODIO_NUOVO.match(nuovo)
         if m:
-            nome, st = m.group(1), int(m.group(3))
-            primo, ultimo = int(m.group(4)), int(m.group(5) or m.group(4))
+            nome, st = m.group(2), int(m.group(4))
+            if m.group(1).lower() == "anime":
+                libreria.anime.add(nome)
+            primo, ultimo = int(m.group(5)), int(m.group(6) or m.group(5))
             for ep in range(primo, ultimo + 1):
                 serie.setdefault(nome, {}).setdefault(st, {})[ep] = locali[rel][1]
             continue
@@ -154,7 +157,7 @@ def info(scheda):
                                                                                             scheda.get("status", "")),
             "generi": scheda.get("genres") or [], "voto": rating, "rete": rete, "anno": (scheda.get("premiered") or "")[:4],
             "trama": _testo(scheda.get("summary"))[:600], "immagine": (scheda.get("image") or {}).get("medium"),
-            "url": scheda.get("url"),
+            "url": scheda.get("url"), "tipo": scheda.get("type", ""), "lingua": scheda.get("language", ""),
             "prossimo": (prossimo.get("season"), prossimo.get("number"), prossimo.get("name", ""),
                          _data(prossimo.get("airdate"))) if prossimo else None}
 
@@ -172,8 +175,11 @@ def analizza_libreria(cartella, avanzamento=None, forza=False):
         # stagioni che non hai per niente ma sono uscite: le conto a parte
         mancanti = sum(len(v["mancano"]) for st, v in conf.items() if v["hai"])
         stagioni_assenti = [st for st, v in conf.items() if not v["hai"] and v["totale"]]
-        out.append({"nome": nome, "locale": stagioni, "info": info(sc), "stagioni": conf, "mancanti": mancanti,
-                    "stagioni_assenti": stagioni_assenti, "trovata": sc is not None})
+        inf = info(sc)
+        anime = nome in libreria.anime or "Anime" in inf.get("generi", []) or (
+            inf.get("tipo") == "Animation" and inf.get("lingua") == "Japanese")
+        out.append({"nome": nome, "locale": stagioni, "info": inf, "stagioni": conf, "mancanti": mancanti,
+                    "stagioni_assenti": stagioni_assenti, "trovata": sc is not None, "anime": anime})
     _salva_cache(cache)
     return out, film
 
