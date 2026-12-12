@@ -187,8 +187,12 @@ def _richiesta(metodo, percorso, corpo=None, token=None, timeout=30):
               "Authorization": CLIENTE + (f', Token="{token}"' if token else "")}
     dati = json.dumps(corpo).encode("utf-8") if corpo is not None else None
     req = urllib.request.Request(INDIRIZZO + percorso, data=dati, method=metodo, headers=intest)
-    with urllib.request.urlopen(req, timeout=timeout) as r:
-        testo = r.read().decode("utf-8", "replace")
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            testo = r.read().decode("utf-8", "replace")
+    except urllib.error.HTTPError as exc:
+        dettaglio = exc.read().decode("utf-8", "replace")[:300]
+        raise RuntimeError(f"Jellyfin ha risposto {exc.code} a {percorso.split('?')[0]}: {dettaglio}") from exc
     return json.loads(testo) if testo.strip().startswith(("{", "[")) else None
 
 
@@ -245,9 +249,11 @@ def librerie(cartella_media, token, log=print):
             continue
         log(f"Creo la libreria «{nome}»…")
         q = urllib.parse.urlencode({"name": nome, "collectionType": tipo, "paths": p, "refreshLibrary": "true"})
-        _richiesta("POST", f"/Library/VirtualFolders?{q}",
-                   {"LibraryOptions": {"PreferredMetadataLanguage": "it", "MetadataCountryCode": "IT",
-                                       "PathInfos": [{"Path": p}]}}, token=token)
+        try:
+            _richiesta("POST", f"/Library/VirtualFolders?{q}",
+                       {"LibraryOptions": {"PreferredMetadataLanguage": "it", "MetadataCountryCode": "IT"}}, token=token)
+        except RuntimeError:   # alcune versioni non vogliono le opzioni: riprovo senza
+            _richiesta("POST", f"/Library/VirtualFolders?{q}", token=token)
 
 
 def aggiorna_librerie():
