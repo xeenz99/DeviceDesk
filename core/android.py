@@ -70,8 +70,23 @@ def shell(cmd, seriale=None, timeout=30):
     return adb("shell", cmd, seriale=seriale, timeout=timeout)
 
 
-def dispositivi():
-    """Elenco dei telefoni collegati: [{seriale, stato, modello}]."""
+def dispositivi(unici=False):
+    """Elenco dei telefoni collegati: [{seriale, stato, modello}].
+
+    unici=True: lo stesso telefono collegato sia via cavo sia via Wi-Fi compare una volta sola (via cavo)."""
+    lista = _dispositivi()
+    if not unici:
+        return lista
+    cavo = [d for d in lista if d["stato"] == "device" and not e_wifi(d["seriale"])]
+    wifi = [d for d in lista if e_wifi(d["seriale"])]
+    if not cavo or not wifi:
+        return lista
+    id_cavo = {id_stabile(d["seriale"]) for d in cavo}
+    doppi = {d["seriale"] for d in wifi if d["stato"] == "device" and id_stabile(d["seriale"]) in id_cavo}
+    return [d for d in lista if d["seriale"] not in doppi]
+
+
+def _dispositivi():
     out = adb("devices", "-l")
     lista = []
     for riga in out.splitlines()[1:]:

@@ -186,6 +186,8 @@ class PaginaTelefoni(ctk.CTkFrame):
             nome = d["modello"] or ("Android" if d["tipo"] == "android" else "iPhone")
             sotto = {"device": "pronto", "unauthorized": "accetta il debug USB sul telefono",
                      "offline": "non risponde"}.get(d["stato"], d["stato"])
+            if d["tipo"] == "android":
+                sotto += "  ·  via Wi-Fi" if android.e_wifi(d["seriale"]) else "  ·  via cavo"
             s = ctk.CTkButton(self.lista, text=f"{icona}  {nome}\n      {sotto}", anchor="w", height=56,
                               corner_radius=12, fg_color=CARD2, hover_color=LINE, text_color=TXT, border_color=PRIM,
                               font=font(13), command=lambda d=d: self.scegli(d))
@@ -193,8 +195,10 @@ class PaginaTelefoni(ctk.CTkFrame):
             s.dati = d
             self._schede.append(s)
         self.app.stato(f"Telefoni trovati: {len(trovati)}" + (f"  ·  {' · '.join(note)}" if note else ""))
-        if len(trovati) == 1:
-            self.scegli(trovati[0])
+        pronti = sorted((d for d in trovati if d["stato"] == "device"),
+                        key=lambda d: d["tipo"] == "android" and android.e_wifi(d["seriale"]))
+        if len(trovati) == 1 or (pronti and len({d.get("modello") for d in pronti}) == 1):
+            self.scegli(pronti[0] if pronti else trovati[0])   # stesso telefono via cavo e Wi-Fi: scelgo il cavo
 
     def scegli(self, d):
         self.dispositivo = d

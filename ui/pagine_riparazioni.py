@@ -68,7 +68,8 @@ def trova_telefono(app):
         for d in ios.dispositivi():
             d["tipo"] = "ios"
             trovati.append(d)
-    pronti = [d for d in trovati if d["stato"] == "device"]
+    pronti = sorted((d for d in trovati if d["stato"] == "device"),
+                    key=lambda d: d["tipo"] == "android" and android.e_wifi(d["seriale"]))   # prima il cavo
     if pronti:
         return pronti[0]
     if trovati:
