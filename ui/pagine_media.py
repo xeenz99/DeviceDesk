@@ -4,6 +4,7 @@ import datetime as dt
 import logging
 import os
 import threading
+import time
 import webbrowser
 from tkinter import filedialog, messagebox
 
@@ -1422,7 +1423,8 @@ class PaginaStreaming(ctk.CTkFrame):
                      + ("La TV da sola non sveglia il PC: lo svegli tu dal telefono con un'app «Wake On LAN» (meglio il "
                         f"widget sulla schermata home): MAC {mac}, indirizzo {st['ip'].rsplit('.', 1)[0]}.255, porta 9. "
                         "Poi apri Jellyfin "
-                        "sulla TV." if attivo else "Va attivato il risveglio dalla rete su questa scheda. ")
+                        "sulla TV. In automatico: SmartThings con il driver «Virtual WOL Switch» e la routine «quando la "
+                        "TV si accende → sveglia il PC»." if attivo else "Va attivato il risveglio dalla rete su questa scheda. ")
                      + "\nSe non si sveglia: nel BIOS «Resume By PCI-E Device» su Enabled ed «ErP Ready» su Disabled "
                        "(nomi MSI; su altre schede «Power On by PCI-E» / «Wake on PCIe»)."
                      + ("\nAttenzione: è una scheda USB, il risveglio dipende dalla porta USB." if sc.get("usb") else ""))
@@ -1450,6 +1452,10 @@ class PaginaStreaming(ctk.CTkFrame):
         ctk.CTkCheckBox(riga, text="Tienilo sveglio mentre guardo", variable=sveglio, fg_color=CINEMA,
                         hover_color=CINEMA_H, border_color=LINE2, text_color=TXT, font=font(12),
                         command=lambda: impostazioni.imposta("sveglio_streaming", sveglio.get())).pack(side="left", padx=16)
+        dormi = ctk.BooleanVar(value=imp.get("torna_a_dormire", True))
+        ctk.CTkCheckBox(riga, text="Se si sveglia e nessuno lo usa, torna a dormire dopo 10 min", variable=dormi,
+                        fg_color=CINEMA, hover_color=CINEMA_H, border_color=LINE2, text_color=TXT, font=font(12),
+                        command=lambda: impostazioni.imposta("torna_a_dormire", dormi.get())).pack(side="left")
         # 5. riserva
         mac = (sc or {}).get("mac", "")
         self._passo(4, 5, "Se il PC non si sveglia", "riserva", DIM,
@@ -1508,8 +1514,37 @@ def avvia_guardiano_streaming(app):
     from core import streaming
     stato = {"sveglio": False}
 
+    stato["ultimo"] = time.time()
+    stato["risveglio"] = None
+
+    def torna_a_dormire():
+        """Se il PC si è svegliato (per esempio accendendo la TV) e in 10 minuti nessuno lo usa né apre Jellyfin,
+        lo rimetto in sospensione senza aspettare il riposo normale."""
+        adesso = time.time()
+        if adesso - stato["ultimo"] > 150:   # il controllo ogni minuto è saltato: il PC dormiva
+            stato["risveglio"] = adesso
+            stato["usato"] = False
+        stato["ultimo"] = adesso
+        r = stato.get("risveglio")
+        if not r or stato.get("usato"):
+            return
+        da_quando = adesso - r
+        if streaming.secondi_inattivo() < da_quando - 5 or streaming.qualcuno_su_jellyfin():
+            stato["usato"] = True   # qualcuno l'ha usato: da qui vale il riposo normale
+            return
+        pg = app.pagine.get("raccolta") if hasattr(app.pagine, "get") else None
+        if da_quando >= 10 * 60 and not (pg and pg.lavorando):
+            stato["risveglio"] = None
+            logging.info("risvegliato e non usato per 10 minuti: torno in sospensione")
+            app.after(0, streaming.sospendi)
+
     def controlla():
         def lavora():
+            if impostazioni.carica().get("torna_a_dormire", True):
+                try:
+                    torna_a_dormire()
+                except Exception:
+                    logging.exception("torna a dormire")
             guardando = impostazioni.carica().get("sveglio_streaming", True) and streaming.sta_guardando()
             stato["giri"] = stato.get("giri", 0) + 1
             if (stato["sveglio"] and not guardando) or stato["giri"] % 10 == 0:

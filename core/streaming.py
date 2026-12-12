@@ -436,6 +436,39 @@ def tieni_sveglio(si):
         pass
 
 
+def secondi_inattivo():
+    """Da quanti secondi nessuno tocca mouse o tastiera di questo PC."""
+    class LASTINPUTINFO(ctypes.Structure):
+        _fields_ = [("cbSize", ctypes.c_uint), ("dwTime", ctypes.c_uint)]
+    try:
+        li = LASTINPUTINFO(ctypes.sizeof(LASTINPUTINFO), 0)
+        ctypes.windll.user32.GetLastInputInfo(ctypes.byref(li))
+        return (ctypes.windll.kernel32.GetTickCount() - li.dwTime) / 1000
+    except Exception:
+        return 0
+
+
+def qualcuno_su_jellyfin(secondi=180):
+    """True se un'app Jellyfin (TV, telefono, browser) è aperta e collegata, anche senza guardare niente."""
+    token = impostazioni.carica().get("jellyfin_token")
+    if not token:
+        return False
+    try:
+        sessioni = _richiesta("GET", f"/Sessions?activeWithinSeconds={secondi}", token=token, timeout=5) or []
+    except Exception:
+        return False
+    return any(x.get("Client") != "DeviceDesk" for x in sessioni)
+
+
+def sospendi():
+    """Mette il PC in sospensione (come Start › Arresta › Sospendi)."""
+    try:
+        ctypes.windll.powrprof.SetSuspendState(0, 0, 0)
+        return True
+    except Exception:
+        return False
+
+
 def pacchetto_risveglio(mac, broadcast="255.255.255.255"):
     """Manda il «pacchetto magico» che accende/sveglia un PC (per provare da un altro PC)."""
     m = bytes.fromhex(mac.replace("-", "").replace(":", ""))
