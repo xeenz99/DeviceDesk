@@ -323,10 +323,10 @@ def _():
     from core import impostazioni, streaming
     os.environ.setdefault("LOCALAPPDATA", tempfile.mkdtemp())
     installer = None if streaming.percorso_jellyfin() else streaming.scarica_installer(print)
-    esito = streaming.esegui_come_amministratore(streaming.script_preparazione(installer, None))
+    cart = tempfile.mkdtemp()
+    esito = streaming.esegui_come_amministratore(streaming.script_preparazione(installer, None, cart))
     assert streaming.percorso_jellyfin(), f"Jellyfin non installato: {esito}"
     assert streaming.avvia_server(), "Jellyfin non parte"
-    cart = tempfile.mkdtemp()
     cred = streaming.configura(cart, print)
     nomi = [v["Name"] for v in streaming._richiesta("GET", "/Library/VirtualFolders", token=cred["token"])]
     assert {"Serie TV", "Anime", "Film"} <= set(nomi), nomi

@@ -679,7 +679,7 @@ class PaginaStreaming(ctk.CTkFrame):
                 sc = streaming.scheda_di_rete()
                 self.app.stato("Windows ti chiede la conferma come amministratore…")
                 esito = streaming.esegui_come_amministratore(
-                    streaming.script_preparazione(installer, sc.get("nome") if sc else None))
+                    streaming.script_preparazione(installer, sc.get("nome") if sc else None, cart))
                 logging.info("preparazione streaming: %s", esito)
                 self.app.stato("Avvio Jellyfin…")
                 if not streaming.avvia_server():

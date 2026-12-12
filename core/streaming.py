@@ -126,8 +126,9 @@ def scarica_installer(log=print):
     return p
 
 
-def script_preparazione(installer=None, scheda=None):
-    """Script da amministratore: installa Jellyfin, apre il firewall, attiva il risveglio dalla scheda di rete."""
+def script_preparazione(installer=None, scheda=None, cartella_media=None):
+    """Script da amministratore: installa Jellyfin, apre il firewall, attiva il risveglio dalla scheda di rete
+    e dà a Jellyfin (che gira come servizio, con un account suo) il permesso di LEGGERE la cartella dei film."""
     righe = ["$out = @()"]
     if installer:
         righe += [f'$i = Start-Process "{installer}" -ArgumentList "/S" -PassThru -Wait',
@@ -145,6 +146,21 @@ def script_preparazione(installer=None, scheda=None):
         'localport=7359 profile=private,domain | Out-Null',
         '$out += "firewall=ok"',
     ]
+    if cartella_media:
+        righe += [
+            f'$c = "{cartella_media}"',
+            'New-Item -ItemType Directory -Force -Path (Join-Path $c "Serie TV"),(Join-Path $c "Anime"),'
+            '(Join-Path $c "Film") | Out-Null',
+            '$s = Get-CimInstance Win32_Service | Where-Object { $_.Name -like "*jellyfin*" } | Select-Object -First 1',
+            '$acc = if ($s -and $s.StartName) { $s.StartName } else { "" }',
+            '$out += "servizio=" + $acc',
+            '# solo lettura (RX), per la cartella e tutto quello che contiene',
+            'foreach ($sid in "*S-1-5-18","*S-1-5-19","*S-1-5-20") { icacls "$c" /grant "${sid}:(OI)(CI)RX" /T /C /Q '
+            '| Out-Null }',
+            'if ($acc -and $acc -notmatch "LocalSystem|LocalService|NetworkService") { icacls "$c" /grant '
+            '"${acc}:(OI)(CI)RX" /T /C /Q | Out-Null }',
+            '$out += "permessi=ok"',
+        ]
     if scheda:
         righe += [
             f'$n = "{scheda}"',
