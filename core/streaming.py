@@ -168,10 +168,13 @@ def script_preparazione(installer=None, scheda=None, cartella_media=None):
     if scheda:
         righe += [
             f'$n = "{scheda}"',
-            'try { Set-NetAdapterPowerManagement -Name $n -WakeOnMagicPacket Enabled -WakeOnPattern Enabled '
+            '# solo il «pacchetto magico» sveglia il PC: con il risveglio da traffico qualsiasi si riaccende da solo',
+            'try { Set-NetAdapterPowerManagement -Name $n -WakeOnMagicPacket Enabled -WakeOnPattern Disabled '
             '-ErrorAction Stop; $out += "pm=ok" } catch { $out += "pm=" + $_.Exception.Message }',
-            'foreach ($k in "*WakeOnMagicPacket","*WakeOnPattern") { try { Set-NetAdapterAdvancedProperty -Name $n '
-            '-RegistryKeyword $k -RegistryValue 1 -ErrorAction Stop } catch {} }',
+            'try { Set-NetAdapterAdvancedProperty -Name $n -RegistryKeyword "*WakeOnMagicPacket" -RegistryValue 1 '
+            '-ErrorAction Stop } catch {}',
+            'try { Set-NetAdapterAdvancedProperty -Name $n -RegistryKeyword "*WakeOnPattern" -RegistryValue 0 '
+            '-ErrorAction Stop } catch {}',
             '$d = (Get-NetAdapter -Name $n).InterfaceDescription',
             'powercfg /deviceenablewake "$d" | Out-Null',
             '$out += "wake=" + ((powercfg /devicequery wake_armed) -contains $d)',
@@ -353,6 +356,26 @@ def scheda_di_rete():
         except Exception:
             d["sveglia_attiva"] = None
     return d
+
+
+def script_blocchi_sospensione():
+    """Script da amministratore: trova i programmi che impediscono la sospensione (powercfg /requests, per esempio
+    Logitech G HUB con la «modalità assenza») e dice a Windows di ignorarli. Il programma continua a funzionare."""
+    return "\n".join([
+        "$out = @()",
+        "$sezione = ''",
+        "foreach ($r in (powercfg /requests)) {",
+        "  if ($r -match '^([A-Z]+):\\s*$') { $sezione = $Matches[1]; continue }",
+        "  if ($sezione -in 'AWAYMODE','SYSTEM' -and $r -match '^\\[PROCESS\\]\\s+(.+)$') {",
+        "    $exe = Split-Path $Matches[1] -Leaf",
+        "    if ($exe -match 'devicedesk|jellyfin') { continue }",
+        "    powercfg /requestsoverride PROCESS $exe AWAYMODE SYSTEM EXECUTION | Out-Null",
+        "    $out += \"ignorato=$exe ($sezione)\"",
+        "  }",
+        "}",
+        "if (-not $out) { $out += 'nessuno' }",
+        '$out -join "`n" | Out-File -FilePath $ESITO -Encoding utf8',
+    ])
 
 
 def profilo_rete():

@@ -1416,17 +1416,21 @@ class PaginaStreaming(ctk.CTkFrame):
             self._passo(2, 3, "Risveglio dal riposo", "nessun cavo", BAD,
                         "Non trovo una scheda di rete collegata col cavo: il risveglio dalla TV funziona solo via cavo.")
         else:
-            attivo = sc.get("wol_pattern") == "Enabled" and sc.get("sveglia_attiva")
-            testo = (f"Scheda: {sc.get('descrizione')} ({sc.get('velocita')})  ·  MAC {sc.get('mac')}\n"
-                     + ("La TV sveglierà il PC quando apri Jellyfin. " if attivo else
-                        "Va attivato il risveglio dalla rete su questa scheda. ")
-                     + "Nel BIOS deve essere attiva l'opzione «Power On by PCI-E» / «Wake on PCIe» (a volte «ErP» va "
-                       "disattivato)." + ("\nAttenzione: è una scheda USB, il risveglio dipende dalla porta USB."
-                                          if sc.get("usb") else ""))
+            attivo = sc.get("wol_magic") == "Enabled" and sc.get("sveglia_attiva")
+            mac = (sc.get("mac") or "").replace("-", ":")
+            testo = (f"Scheda: {sc.get('descrizione')} ({sc.get('velocita')})  ·  MAC {mac}\n"
+                     + ("La TV da sola non sveglia il PC: lo svegli tu dal telefono con un'app «Wake On LAN» (meglio il "
+                        f"widget sulla schermata home): MAC {mac}, indirizzo {st['ip'].rsplit('.', 1)[0]}.255, porta 9. "
+                        "Poi apri Jellyfin "
+                        "sulla TV." if attivo else "Va attivato il risveglio dalla rete su questa scheda. ")
+                     + "\nSe non si sveglia: nel BIOS «Resume By PCI-E Device» su Enabled ed «ErP Ready» su Disabled "
+                       "(nomi MSI; su altre schede «Power On by PCI-E» / «Wake on PCIe»)."
+                     + ("\nAttenzione: è una scheda USB, il risveglio dipende dalla porta USB." if sc.get("usb") else ""))
             if "S0" in st["riposo"] and "S3" not in st["riposo"]:
                 testo += "\nQuesto PC usa il «Modern Standby»: a riposo resta collegato alla rete e risponde da solo."
             self._passo(2, 3, "Risveglio dal riposo", "attivo" if attivo else "da attivare", ACC if attivo else WARN, testo,
-                        [] if attivo else [("Attiva il risveglio", self.prepara, True)])
+                        [("Il PC non si sospende?", self.sblocca_sospensione, False)] if attivo else
+                        [("Attiva il risveglio", self.prepara, True)])
         # 4. riposo e sveglio durante la visione
         f = self._passo(3, 4, "Riposo automatico", "consigliato", CINEMA,
                         "Il PC va a riposo da solo dopo un po' che non lo usi, e DeviceDesk lo tiene sveglio finché stai "
@@ -1449,9 +1453,25 @@ class PaginaStreaming(ctk.CTkFrame):
         # 5. riserva
         mac = (sc or {}).get("mac", "")
         self._passo(4, 5, "Se il PC non si sveglia", "riserva", DIM,
-                    "Le serie sono anche sul S24 Ultra (sezione «Al telefono»). Per svegliare il PC dal telefono installa "
-                    f"un'app «Wake On LAN» dal Play Store e inserisci il MAC {mac or '(collega il cavo)'}: un tocco e il "
-                    "PC si accende.")
+                    "Le serie sono anche sul S24 Ultra (sezione «Al telefono» o con l'app Findroid): le guardi lì "
+                    "e, se vuoi, le mandi sulla TV con Smart View.")
+
+    def sblocca_sospensione(self):
+        """Se «Sospendi» spegne solo lo schermo: trovo il programma che la blocca e dico a Windows di ignorarlo."""
+        from core import streaming
+        self.app.stato("Cerco chi blocca la sospensione… conferma la richiesta di Windows")
+
+        def lavora():
+            try:
+                esito = streaming.esegui_come_amministratore(streaming.script_blocchi_sospensione(), timeout=120)
+            except Exception as exc:
+                esito = f"errore={exc}"
+            ignorati = [r.split("=", 1)[1] for r in (esito or "").splitlines() if r.startswith("ignorato=")]
+            testo = ("Sistemato: Windows ora ignora " + ", ".join(ignorati) + ". Prova a sospendere il PC." if ignorati
+                     else "Nessun programma blocca la sospensione adesso. Se le ventole restano accese, riprova "
+                          "mentre succede.")
+            self.after(0, lambda: messagebox.showinfo(APP, testo))
+        threading.Thread(target=lavora, daemon=True).start()
 
     def prepara(self):
         from core import streaming
