@@ -13,10 +13,10 @@ import subprocess
 import threading
 import time
 
-from . import android
+from . import android, catalogo
 
 CARTELLE_TELEFONO = ["/sdcard/Movies", "/sdcard/Download", "/sdcard/Music", "/sdcard/Documents", "/sdcard/DCIM"]
-IGNORA = {"desktop.ini", "thumbs.db", ".ds_store"}
+IGNORA = {"desktop.ini", "thumbs.db", ".ds_store", ".devicedesk_rinomina.json"}
 
 
 def q(percorso):
@@ -140,12 +140,15 @@ def _push(seriale, locale, remoto, timeout):
 
 
 def sincronizza(seriale, cartella_pc, cartella_tel, specchio=False, log=print, avanzamento=None, stop=None,
-                controlla_altrove=True):
-    """Esegue la sincronizzazione. avanzamento(dict) riceve: file, n, tot_file, byte, tot_byte, velocita."""
+                controlla_altrove=True, ordina=False, titoli=True):
+    """Esegue la sincronizzazione. avanzamento(dict) riceve: file, n, tot_file, byte, tot_byte, velocita.
+    ordina=True: serie TV e film vengono rinominati e messi in cartelle (Serie TV/Nome/Stagione 01/…) sul telefono."""
     stop = stop or threading.Event()
     cartella_tel = cartella_tel.rstrip("/")
     log("Confronto le cartelle…")
     locali = elenco_locale(cartella_pc)
+    if ordina:
+        locali = catalogo.applica_a_locali(locali, titoli)
     remoti = elenco_remoto(seriale, cartella_tel)
     tel_id = android.id_stabile(seriale)  # uguale via cavo e via Wi-Fi
     nostri = copiati_prima(tel_id, cartella_tel)
@@ -225,6 +228,19 @@ def sincronizza(seriale, cartella_pc, cartella_tel, specchio=False, log=print, a
     android.shell("content call --method scan_volume --uri content://media --arg external_primary", seriale)
     log(f"Sincronizzazione completata: {copiati} copiati, {tolti} tolti.")
     return {"copiati": copiati, "tolti": tolti, "byte": fatti_byte}
+
+
+# --------------------------------------------------------------------------- cartelle del telefono
+def sottocartelle(seriale, percorso):
+    """Nomi delle cartelle dentro «percorso» sul telefono (senza quelle nascoste)."""
+    base = percorso.rstrip("/") + "/"   # la barra finale fa seguire il collegamento /sdcard
+    out = android.shell(f"find {q(base)} -mindepth 1 -maxdepth 1 -type d 2>/dev/null", seriale, timeout=30)
+    nomi = {posixpath.basename(r.strip().rstrip("/")) for r in out.splitlines() if r.strip()}
+    return sorted((n for n in nomi if n and not n.startswith(".")), key=str.lower)
+
+
+def crea_cartella(seriale, percorso):
+    android.shell(f"mkdir -p {q(percorso)}", seriale)
 
 
 # --------------------------------------------------------------------------- impostazioni salvate

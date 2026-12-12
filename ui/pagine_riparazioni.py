@@ -450,10 +450,10 @@ class PaginaRiparazioni(ctk.CTkFrame):
         sx = card(self, width=290, corner_radius=14)
         sx.grid(row=1, column=0, sticky="nsw", padx=(0, 12))
         sx.pack_propagate(False)
-        self.cerca = ctk.StringVar()
-        e = campo(sx, textvariable=self.cerca, placeholder_text="Cerca cliente, modello, IMEI…", height=32)
-        e.pack(fill="x", padx=10, pady=(10, 6))
-        self.cerca.trace_add("write", lambda *_: self.after(250, self.aggiorna_elenco))
+        # senza textvariable: altrimenti il suggerimento grigio non compare
+        self.e_cerca = campo(sx, placeholder_text="Cerca cliente, modello, IMEI…", height=32)
+        self.e_cerca.pack(fill="x", padx=10, pady=(10, 6))
+        self.e_cerca.bind("<KeyRelease>", lambda _e: self.after(250, self.aggiorna_elenco))
         self.elenco = ctk.CTkScrollableFrame(sx, fg_color="transparent", scrollbar_button_color=LINE2)
         self.elenco.pack(fill="both", expand=True, padx=4, pady=(0, 8))
 
@@ -467,10 +467,11 @@ class PaginaRiparazioni(ctk.CTkFrame):
     # ---------------------------------------------------------------- elenco
     def aggiorna_elenco(self):
         svuota(self.elenco)
-        voci = riparazioni.elenco(self.cerca.get())
+        testo = self.e_cerca.get().strip() if hasattr(self, "e_cerca") else ""
+        voci = riparazioni.elenco(testo)
         if not voci:
-            etichetta(self.elenco, "Nessuna scheda.\nPremi «Nuova scheda» per iniziare." if not self.cerca.get()
-                      else "Nessuna scheda trovata.", DIM, 12, justify="left").pack(anchor="w", padx=8, pady=8)
+            etichetta(self.elenco, "Nessuna scheda.\nPremi «Nuova scheda» per iniziare."
+                      if not testo else "Nessuna scheda trovata.", DIM, 12, justify="left").pack(anchor="w", padx=8, pady=8)
         colori = {"Accettato": PRIM, "In lavorazione": WARN, "Pronto": ACC, "Consegnato": DIM}
         for s in voci[:300]:
             scelta = self.scheda is not None and s["numero"] == self.scheda["numero"]

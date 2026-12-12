@@ -179,6 +179,7 @@ def percorso_edge():
 
 def salva(pagina, cartella, nome):
     """Salva la pagina come PDF (se possibile) e HTML. Restituisce il percorso del PDF o, in mancanza, dell'HTML."""
+    cartella = os.path.abspath(cartella)
     os.makedirs(cartella, exist_ok=True)
     nome = "".join(ch if ch.isalnum() or ch in "._- " else "_" for ch in nome).strip() or "report"
     p_html = os.path.join(cartella, nome + ".html")

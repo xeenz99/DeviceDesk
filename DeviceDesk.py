@@ -11,7 +11,7 @@ from tkinter import filedialog, messagebox
 import customtkinter as ctk
 from PIL import Image, ImageOps
 
-from core import (aggiornamenti, android, debloat, diagnosi, gaming, impostazioni, ios, organizer, revisione, sfondo,
+from core import (aggiornamenti, android, catalogo, debloat, diagnosi, gaming, impostazioni, ios, organizer, revisione, sfondo,
                   sincronizza, soggetti, strumenti, windows_diag)
 
 from core.versione import VERSIONE
@@ -23,6 +23,7 @@ from ui.pagine_foto import PaginaCerca, PaginaConverti
 from ui.pagine_pc import PaginaRiepilogo, VistaAvvio, VistaDischi, VistaDriver, VistaSpazio, VistaTemperature
 from ui.pagine_riparazioni import PaginaRiparazioni, PaginaUsato, VistaAvanzata, VistaStress
 from ui.pagine_telefono import VistaBackup, VistaPulizia
+from ui.sincronizza_ui import FinestraAnteprima, FinestraCartelleTel
 from ui.tema import (ACC, ACC_H, BAD, BG, CARD, CARD2, CARD_SEL, DIM, LINE, LINE2, PRIM, PRIM_H, SIDEBAR, TXT, WARN,
                      Anello, bottone, card, campo, casella, etichetta, font, intestazione, menu, pillola, riga_esito,
                      schede, sezione, vuoto)
@@ -1279,6 +1280,8 @@ class PaginaSincronizza(ctk.CTkFrame):
         self.specchio = ctk.BooleanVar(value=imp.get("specchio", False))
         self.auto = ctk.BooleanVar(value=imp.get("auto", False))
         self.altrove = ctk.BooleanVar(value=imp.get("altrove", True))
+        self.ordina = ctk.BooleanVar(value=imp.get("ordina", False))
+        self.titoli = ctk.BooleanVar(value=imp.get("titoli", True))
         self.wifi = list(imp.get("wifi", []))
         self.stop = threading.Event()
         self.in_corso = False
@@ -1301,6 +1304,7 @@ class PaginaSincronizza(ctk.CTkFrame):
         ctk.CTkComboBox(box, variable=self.tel, height=36, corner_radius=9, border_width=1, border_color=LINE, fg_color=CARD2, text_color=TXT,
                         button_color=LINE, values=["/sdcard/Movies/DeviceDesk"] + sincronizza.CARTELLE_TELEFONO
                         ).grid(row=1, column=1, sticky="ew", pady=8)
+        bottone(box, "Sfoglia…", self.sfoglia_telefono, primario=False, width=90).grid(row=1, column=2, padx=16)
         opz = ctk.CTkFrame(box, fg_color="transparent")
         opz.grid(row=2, column=0, columnspan=3, sticky="w", padx=16, pady=(4, 14))
         ctk.CTkCheckBox(opz, text="Sincronizza da solo quando colleghi il telefono o aggiungi file", variable=self.auto,
@@ -1312,6 +1316,16 @@ class PaginaSincronizza(ctk.CTkFrame):
         ctk.CTkCheckBox(opz, text="Togli dal telefono i file che cancelli dal PC (solo quelli copiati da DeviceDesk)",
                         variable=self.specchio, fg_color=WARN, hover_color=WARN, checkmark_color="#ffffff",
                         border_color=LINE2, text_color=TXT, font=font(12), command=self.salva).pack(anchor="w", pady=2)
+        riga_s = ctk.CTkFrame(opz, fg_color="transparent")
+        riga_s.pack(anchor="w", pady=(8, 2))
+        ctk.CTkCheckBox(riga_s, text="Serie TV e film: rinomina e ordina per serie e stagione (Serie TV › Nome › Stagione 01)",
+                        variable=self.ordina, fg_color=PRIM, hover_color=PRIM_H, checkmark_color="#ffffff",
+                        border_color=LINE2, text_color=TXT, font=font(12, True), command=self.salva).pack(side="left")
+        bottone(riga_s, "Anteprima nomi", self.anteprima, primario=False, width=130, height=28).pack(side="left", padx=10)
+        ctk.CTkCheckBox(opz, text="Metti il titolo dell'episodio nel nome, se c'è (es. «Dark - S01E03 - Passato e presente»)",
+                        variable=self.titoli, fg_color=PRIM, hover_color=PRIM_H, checkmark_color="#ffffff",
+                        border_color=LINE2, text_color=TXT, font=font(12), command=self.salva).pack(anchor="w", padx=(28, 0),
+                                                                                                    pady=2)
 
         wf = ctk.CTkFrame(box, fg_color=CARD2, corner_radius=12)
         wf.grid(row=3, column=0, columnspan=3, sticky="ew", padx=16, pady=(0, 14))
@@ -1352,7 +1366,8 @@ class PaginaSincronizza(ctk.CTkFrame):
     def salva(self):
         sincronizza.salva_impostazioni({"cartella_pc": self.pc.get(), "cartella_tel": self.tel.get(),
                                         "specchio": self.specchio.get(), "auto": self.auto.get(),
-                                        "altrove": self.altrove.get(), "wifi": self.wifi[-5:]})
+                                        "altrove": self.altrove.get(), "ordina": self.ordina.get(),
+                                        "titoli": self.titoli.get(), "wifi": self.wifi[-5:]})
 
     def scrivi(self, msg):
         self.after(0, lambda: (self.log.insert("end", msg + "\n"), self.log.see("end")))
@@ -1399,6 +1414,20 @@ class PaginaSincronizza(ctk.CTkFrame):
                                        f"{organizer.gb(a['tot_byte'])} ({frazione:.0%})  ·  "
                                        f"{a['velocita'] / 1024**2:.0f} MB/s  ·  mancano circa {int(mancano // 60)} min")
         self.after(0, aggiorna)
+
+    # ------------------------------------------------------------ cartella del telefono e serie TV
+    def sfoglia_telefono(self):
+        def lavora():
+            ser = self._telefono()
+            if ser:
+                self.after(0, lambda: FinestraCartelleTel(self, ser, self.tel.get(),
+                                                          lambda p: (self.tel.set(p), self.salva())))
+        threading.Thread(target=lavora, daemon=True).start()
+
+    def anteprima(self):
+        if not self.pc.get() or not os.path.isdir(self.pc.get()):
+            return messagebox.showwarning(APP, "Scegli prima la cartella del PC.")
+        FinestraAnteprima(self, self.pc.get(), self.titoli.get(), self.scrivi)
 
     # ------------------------------------------------------------ Wi-Fi
     def _ricorda_wifi(self, indirizzo):
@@ -1482,6 +1511,8 @@ class PaginaSincronizza(ctk.CTkFrame):
                 return
             try:
                 loc = sincronizza.elenco_locale(self.pc.get())
+                if self.ordina.get():
+                    loc = catalogo.applica_a_locali(loc, self.titoli.get())
                 rem = sincronizza.elenco_remoto(ser, self.tel.get())
                 cop, tog, _ = sincronizza.piano(loc, rem, self.specchio.get(),
                                                 sincronizza.copiati_prima(android.id_stabile(ser), self.tel.get()))
@@ -1522,7 +1553,8 @@ class PaginaSincronizza(ctk.CTkFrame):
                         self.scrivi("Sincronizzazione automatica…")
                     sincronizza.sincronizza(ser, self.pc.get(), self.tel.get(), self.specchio.get(),
                                             self.scrivi, self._avanzamento, self.stop,
-                                            controlla_altrove=self.altrove.get())
+                                            controlla_altrove=self.altrove.get(), ordina=self.ordina.get(),
+                                            titoli=self.titoli.get())
                     self.ultima_firma = sincronizza.firma_cartella(self.pc.get())
                     self.ultimo_tel = ser
                     self.after(0, lambda: (self.barra.set(1), self.l_file.configure(text="Sincronizzato ✓")))
@@ -2227,7 +2259,8 @@ def giro_di_prova(app, cartella):
               ("scheda_foto", "Scure_o_vuote"), ("scheda_foto", "Foto_simili"), ("massimizza", None),
               ("scheda_foto", "Foto_simili"), ("barra", None), ("scheda_foto", "Video_brevi"), ("barra", None),
               ("impostazioni_foto", None), ("demo_riparazione", None), ("tab_rip", "Test all'arrivo"),
-              ("tab_rip", "Riparazione"), ("tab_rip", "Accettazione"), ("report_rip", None), ("stress", None),
+              ("tab_rip", "Riparazione"), ("tab_rip", "Accettazione"), ("report_rip", None), ("anteprima_sync", None),
+              ("chiudi_finestre", None), ("stress", None),
               ("massimizza", None), ("pagina", "riepilogo"),
               ("massimizza", None), ("massimizza", None), ("diagnosi", None)]
     stato = {"i": 0, "n": 0, "tema": "Scuro"}
@@ -2280,6 +2313,27 @@ def giro_di_prova(app, cartella):
                 f.modo.set("Lascia dove sono")
                 f.analizza()
                 attesa = 12000
+            elif tipo == "anteprima_sync":
+                import tempfile
+                d = tempfile.mkdtemp(prefix="serie_prova_")
+                for rel in ("Breaking.Bad.S01E01.720p.HDTV.x264.mkv", "Breaking.Bad.S01E02.720p.HDTV.x264.mkv",
+                            "breaking bad 2x01.mkv", "Dark/Stagione 1/01 - Segreti.mp4", "Dark/Stagione 1/02 - Bugie.mp4",
+                            "Mare.Fuori.S03E01.ITA.1080p.mkv", "Inception.2010.1080p.BluRay.mkv", "Video vacanza.mp4"):
+                    p = os.path.join(d, *rel.split("/"))
+                    os.makedirs(os.path.dirname(p), exist_ok=True)
+                    open(p, "wb").close()
+                app.vai("sincronizza")
+                pg = app.pagine["sincronizza"]
+                pg.pc.set(d)
+                pg.ordina.set(True)
+                fin = FinestraAnteprima(pg, d, True, lambda *_: None)
+                fin.geometry(f"900x620+{app.winfo_rootx() + 260}+{app.winfo_rooty() + 120}")
+                attesa = 2500
+            elif tipo == "chiudi_finestre":
+                for w in app.winfo_children():
+                    if isinstance(w, ctk.CTkToplevel):
+                        w.destroy()
+                attesa = 500
             elif tipo == "demo_riparazione":
                 _scheda_di_prova(app)
             elif tipo == "tab_rip":

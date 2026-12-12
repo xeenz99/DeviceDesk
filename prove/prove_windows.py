@@ -228,6 +228,24 @@ def _():
     return [x["titolo"] for x in g[:3]]
 
 
+@prova("sincronizza: serie TV riconosciute e riordino del PC")
+def _():
+    from core import catalogo
+    d = tempfile.mkdtemp()
+    for rel in ("Breaking.Bad.S01E01.720p.mkv", "Dark/Stagione 2/03 - Ritorno.mp4", "Inception.2010.1080p.mkv", "x.txt"):
+        p = os.path.join(d, *rel.split("/"))
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, "wb").close()
+    from core import sincronizza
+    m = catalogo.nuovi_nomi(list(sincronizza.elenco_locale(d)))
+    assert m["Dark/Stagione 2/03 - Ritorno.mp4"] == "Serie TV/Dark/Stagione 02/Dark - S02E03 - Ritorno.mp4", m
+    catalogo.riordina_pc(d, m, lambda *a: None)
+    assert os.path.exists(os.path.join(d, "Serie TV", "Breaking Bad", "Stagione 01", "Breaking Bad - S01E01.mkv"))
+    catalogo.annulla_riordino(d, lambda *a: None)
+    assert os.path.exists(os.path.join(d, "Breaking.Bad.S01E01.720p.mkv"))
+    return m
+
+
 with open(os.path.join(USCITA, "prove.json"), "w", encoding="utf-8") as f:
     json.dump(esiti, f, indent=2, ensure_ascii=False, default=str)
 errori = [e for e in esiti if e["esito"] != "OK"]
