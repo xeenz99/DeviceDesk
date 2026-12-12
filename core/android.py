@@ -345,3 +345,23 @@ def riconnetti(indirizzi_salvati=(), log=None):
         except Exception:
             pass
     return None
+
+
+# --------------------------------------------------------------------------- file sul telefono
+def q(percorso):
+    """Mette un percorso tra apici per la shell del telefono (anche con spazi e apostrofi)."""
+    return "'" + percorso.replace("'", "'\\''") + "'"
+
+
+def elenco_remoto(seriale, cartella):
+    """{percorso_relativo: dimensione} dei file nella cartella del telefono."""
+    shell(f"mkdir -p {q(cartella)}", seriale)
+    out = shell(f"find {q(cartella)} -type f -exec stat -c '%s %n' {{}} +", seriale, timeout=120)
+    remoti = {}
+    prefisso = cartella.rstrip("/") + "/"
+    for riga in out.splitlines():
+        dim, _, percorso = riga.strip().partition(" ")
+        if not dim.isdigit() or not percorso.startswith(prefisso):
+            continue
+        remoti[percorso[len(prefisso):]] = int(dim)
+    return remoti

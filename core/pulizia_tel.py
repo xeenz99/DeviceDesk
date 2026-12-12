@@ -9,7 +9,7 @@ import posixpath
 import time
 
 from core import android
-from core.sincronizza import q
+from core.android import q
 
 WA = "/sdcard/Android/media/com.whatsapp/WhatsApp/Media"
 RADICI = ["/sdcard/DCIM", "/sdcard/Pictures", "/sdcard/Movies", "/sdcard/Download", "/sdcard/Documents",

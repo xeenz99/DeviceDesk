@@ -48,14 +48,14 @@ class PaginaImpostazioni(ctk.CTkFrame):
 
         sezione(area, "Avvio e sottofondo").grid(row=3, column=0, sticky="w", pady=(14, 4))
         dx = riquadro(4, "Avvia con Windows", "DeviceDesk parte nascosto all'accensione, con l'icona vicino all'orologio: "
-                                              "la sincronizzazione automatica e gli avvisi funzionano anche a finestra chiusa.")
+                                              "gli avvisi (disco quasi pieno, aggiornamenti) funzionano anche a finestra chiusa.")
         self.avvio = ctk.BooleanVar(value=sfondo.avvio_attivo())
         interruttore(dx, "", self.avvio, command=self._avvio).pack()
         dx = riquadro(5, "Chiudendo la finestra resta in sottofondo", "La X nasconde la finestra invece di chiudere il "
                                                                       "programma. Per uscire: tasto destro sull'icona › Esci.")
         self.sfondo = ctk.BooleanVar(value=imp.get("sfondo", True))
         interruttore(dx, "", self.sfondo, command=lambda: impostazioni.imposta("sfondo", self.sfondo.get())).pack()
-        dx = riquadro(6, "Notifiche di Windows", "Avvisi a fine sincronizzazione o backup, disco quasi pieno, "
+        dx = riquadro(6, "Notifiche di Windows", "Avvisi a fine backup, disco quasi pieno, "
                                                  "batteria del telefono rovinata.")
         self.notif = ctk.BooleanVar(value=imp.get("notifiche", True))
         interruttore(dx, "", self.notif, command=lambda: impostazioni.imposta("notifiche", self.notif.get())).pack()

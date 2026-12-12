@@ -14,7 +14,7 @@ import os
 import re
 
 from core import android
-from core.sincronizza import elenco_remoto, q
+from core.android import elenco_remoto, q
 
 WA = "/sdcard/Android/media/com.whatsapp/WhatsApp"
 CARTELLE = {

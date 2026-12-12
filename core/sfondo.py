@@ -53,7 +53,7 @@ def avviato_in_sfondo():
 class Icona:
     """Icona nell'area di notifica. Le voci di menu richiamano funzioni nel thread della finestra (via esegui)."""
 
-    def __init__(self, percorso_icona, esegui, apri, sincronizza, esci):
+    def __init__(self, percorso_icona, esegui, apri, esci):
         self.icona = None
         try:
             import pystray
@@ -66,7 +66,6 @@ class Icona:
                 Image.new("RGB", (64, 64), "#4b5cf0")
             menu = pystray.Menu(
                 pystray.MenuItem("Apri DeviceDesk", lambda: esegui(apri), default=True),
-                pystray.MenuItem("Sincronizza ora", lambda: esegui(sincronizza)),
                 pystray.Menu.SEPARATOR,
                 pystray.MenuItem("Esci", lambda: esegui(esci)))
             self.icona = pystray.Icon("DeviceDesk", img, "DeviceDesk", menu)

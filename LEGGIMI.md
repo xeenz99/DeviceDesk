@@ -6,8 +6,7 @@ Programma per Windows che:
 - **Aspetto**: tema scuro o chiaro (pulsante in basso a sinistra o Impostazioni) e barra del titolo integrata
   nell'app. Se la barra integrata dà problemi, in Impostazioni si torna a quella classica di Windows.
 - **In sottofondo**: può partire con Windows (Impostazioni › Avvia con Windows) e restare vicino
-  all'orologio, così la sincronizzazione automatica funziona anche a finestra chiusa. Notifiche di Windows a fine
-  sincronizzazione o backup, con disco quasi pieno e quando c'è un aggiornamento.
+  all'orologio. Notifiche di Windows a fine backup, con disco quasi pieno e quando c'è un aggiornamento.
 
 - **Diagnostica il PC** (sezione «Questo PC»): spazio e salute dei dischi (SSD/HDD: stato, usura,
   temperatura, errori), RAM, scheda video con temperatura e data del driver, aggiornamenti di Windows,
@@ -70,20 +69,10 @@ prima i casi più evidenti. Con «Lascia dove sono», dopo «Conferma» si può 
   la pena conservare** (animali, paesaggi, viaggi, eventi, oggetti di valore…). Le foto non escono dal PC.
   La prima volta scarica il modello (circa 3 GB). Circa 1 secondo a foto; si può interrompere.
 
-### Sincronizza PC → telefono (via cavo)
-Scegli una cartella del PC e una del telefono (Android con Debug USB): DeviceDesk copia solo i file nuovi
-o cambiati. Ogni file viene copiato con un nome temporaneo e rinominato solo a copia finita, quindi sul
-telefono non compaiono mai file a metà; se stacchi il cavo, la volta dopo riprende da dove era rimasto.
-- **Niente doppioni**: prima di copiare cerca su tutto il telefono file con lo stesso nome; se ce n'è uno
-  con la stessa dimensione non lo ricopia (e ti dice dove si trova), se la dimensione è diversa (copia
-  incompleta) copia quello del PC e ti avvisa.
-- **Automatica**: con la spunta, sincronizza da sola quando colleghi il telefono o aggiungi file.
-- **Togli i file cancellati dal PC**: rimuove dal telefono solo i file che DeviceDesk stesso aveva copiato.
-- **Anche via Wi-Fi** (debug wireless di Android, stessa rete di casa):
-  - *Attiva Wi-Fi (con cavo collegato)*: un clic col cavo attaccato, poi lo stacchi. Vale fino al riavvio del telefono.
-  - *Associa senza cavo (codice)*: Opzioni sviluppatore › Debug wireless › «Associa dispositivo con codice».
-    Si fa una volta; poi DeviceDesk ritrova il telefono da solo in rete.
-  - Se sono collegati sia cavo che Wi-Fi usa il cavo (più veloce). Via Wi-Fi un film da 10 GB richiede qualche minuto in più.
+### Film, serie e anime
+
+Libreria, uscite, consigli, raccolta dai download, streaming sulla TV e copia sul telefono sono ora in un
+programma a sé: **MyCinema** (github.com/xeenz99/MyCinema).
 
 ## Provarlo subito
 

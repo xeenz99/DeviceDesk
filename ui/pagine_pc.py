@@ -10,7 +10,7 @@ from tkinter import filedialog, messagebox
 
 import customtkinter as ctk
 
-from core import android, avvio, diagnosi, dischi, driver, gaming, monitor, sincronizza
+from core import android, avvio, diagnosi, dischi, driver, gaming, monitor
 from ui import tema
 from ui.tema import (ACC, BAD, CARD2, DIM, PRIM, TXT, WARN, barra, bottone, card, etichetta, font, interruttore,
                      pillola, riga_esito, sezione, tessera, vuoto)
@@ -518,8 +518,7 @@ class PaginaRiepilogo(ctk.CTkFrame):
         bottone(testa, "Apri", lambda: self.app.vai("telefoni"), primario=False, width=80, height=30).pack(side="right")
         self.l_tel = ctk.CTkFrame(self.tel, fg_color="transparent")
         self.l_tel.pack(fill="x", padx=18)
-        self.l_sync = etichetta(self.tel, "", DIM, 12, anchor="w", justify="left", wraplength=440)
-        self.l_sync.pack(fill="x", padx=18, pady=(10, 16))
+        ctk.CTkFrame(self.tel, height=12, fg_color="transparent").pack()
 
         # --- consigli
         self.cons = card(self)
@@ -590,10 +589,6 @@ class PaginaRiepilogo(ctk.CTkFrame):
                             "Si applicano con un clic e si possono annullare.", ("Apri Gaming", lambda: self.app.vai("gaming"))))
         except Exception:
             pass
-        imp = sincronizza.carica_impostazioni()
-        if not imp.get("cartella_pc"):
-            out.append((PRIM, "Sincronizza una cartella col telefono", "I film che metti nella cartella arrivano "
-                        "da soli sul telefono, via cavo o Wi-Fi.", ("Configura", lambda: self.app.vai("sincronizza"))))
         if not out:
             out.append((ACC, "Tutto in ordine 👍", "Nessun problema trovato al volo. Per un controllo approfondito "
                         "usa «Diagnosi completa».", None))
@@ -620,10 +615,6 @@ class PaginaRiepilogo(ctk.CTkFrame):
             r.pack(fill="x", pady=3)
             etichetta(r, f"🤖  {d['modello'] or d['seriale']}", TXT, 13, True).pack(side="left", padx=12, pady=10)
             pillola(r, "via Wi-Fi" if android.e_wifi(d["seriale"]) else "via cavo", PRIM).pack(side="right", padx=10)
-        imp = sincronizza.carica_impostazioni()
-        if imp.get("cartella_pc"):
-            self.l_sync.configure(text=f"🔄  Sincronizzazione: {imp['cartella_pc']} → {imp.get('cartella_tel', '')}"
-                                       f"  ·  automatica {'attiva' if imp.get('auto') else 'spenta'}")
         svuota(self.l_cons)
         for c, titolo, testo, azione in dati["consigli"]:
             f, dx = riga_esito(self.l_cons, c, titolo, testo, wrap=820)
