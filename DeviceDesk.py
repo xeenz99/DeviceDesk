@@ -756,6 +756,10 @@ class PaginaFoto(ctk.CTkFrame):
         self._timer_dim = None
         s = self._scala()
         if self.ant.winfo_ismapped():
+            # a schermo intero l'anteprima si allarga (circa un quarto dello spazio)
+            larga = int(max(280, min(480, self.ris.master.winfo_width() / s * 0.24)))
+            if abs(larga - self.ant.cget("width")) > 8:
+                self.ant.configure(width=larga)
             w, h = self.ant.winfo_width() / s, self.ant.winfo_height() / s
             lato = int(max(140, min(w - 24, h - 24 - 58 - 130)))
             if abs(lato - self.lato_ant) > 6:
@@ -793,7 +797,8 @@ class PaginaFoto(ctk.CTkFrame):
                 f.grid_columnconfigure(0, weight=1)
                 nome = ctk.CTkLabel(f, text=t, font=font(12), text_color=TXT, anchor="w", height=26, cursor="hand2")
                 nome.grid(row=0, column=0, sticky="w", padx=(10, 4), pady=2)
-                segnati = ctk.CTkLabel(f, text="", font=font(11, True), text_color=BAD, height=26, cursor="hand2")
+                segnati = ctk.CTkLabel(f, text="", font=font(10, True), text_color=BAD, height=20, corner_radius=6,
+                                       fg_color="transparent", cursor="hand2")
                 segnati.grid(row=0, column=1, sticky="e")
                 conto = ctk.CTkLabel(f, text="", font=font(11, True), text_color=DIM, height=26, cursor="hand2")
                 conto.grid(row=0, column=2, sticky="e", padx=(6, 10))
@@ -818,7 +823,7 @@ class PaginaFoto(ctk.CTkFrame):
             n_el = sum(1 for x in self._membri(k) if self.elimina.get(x["path"]))
             f.configure(fg_color=tema.tinta(PRIM, .18, CARD) if scelta else "transparent")
             nome.configure(text_color=PRIM if scelta else TXT, font=font(12, scelta))
-            segnati.configure(text=f"✕ {n_el}" if n_el else "")
+            segnati.configure(text=f" ✕ {n_el} " if n_el else "", fg_color=tema.tinta(BAD, .18) if n_el else "transparent")
             conto.configure(text=str(len(self.gr.get(k, []))))
 
     def _colora_chip(self, chiave):
