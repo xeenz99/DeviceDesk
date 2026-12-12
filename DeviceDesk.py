@@ -2437,9 +2437,17 @@ def giro_di_prova(app, cartella):
             elif tipo == "libreria_demo":
                 pg = app.pagine["sincronizza"]
                 impostazioni.imposta("cartella_media", pg.pc.get())
+                from core import visti
+                for st, ep in ((1, 1), (1, 3), (1, 4)):   # visti (il 3 e il 4 senza file: non devono risultare mancanti)
+                    visti.segna("Breaking Bad", st, ep, True)
                 app.vai("libreria")
                 from ui.pagine_media import archivio
-                archivio(app).carica()
+                arc = archivio(app)
+                arc._leggi_jellyfin = lambda: 0
+                arc.attivita = {"visti": [], "prossimi": [], "continua": [
+                    {"tipo": "episodio", "serie": "Breaking Bad", "stagione": 1, "episodio": 2, "titolo": "Il gatto è nel sacco",
+                     "percorso": "", "percentuale": 40, "minuti_restanti": 28}]}
+                arc.carica()
                 attesa = 25000
             elif tipo == "chiudi_finestre":
                 fin = getattr(app, "_finestra_prova", None)

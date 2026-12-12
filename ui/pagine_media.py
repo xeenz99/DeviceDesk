@@ -55,6 +55,7 @@ class Archivio:
         self.analisi, self.film, self.quando = None, [], None
         self.in_corso = False
         self.ascoltatori = []
+        self.attivita = None   # da Jellyfin: {"visti", "continua", "prossimi"}
 
     def carica(self, forza=False):
         cartella = cartella_media()
@@ -69,6 +70,7 @@ class Archivio:
             self.app.stato(f"Controllo le serie online: {nome} ({i} di {n})…")
 
         def lavora():
+            self._leggi_jellyfin()
             try:
                 self.analisi, self.film = media.analizza_libreria(cartella, avanz, forza)
                 self.quando = dt.datetime.now()
@@ -83,6 +85,40 @@ class Archivio:
                 for fn in list(self.ascoltatori):
                     self.app.after(0, fn)
         threading.Thread(target=lavora, daemon=True).start()
+
+
+    def _leggi_jellyfin(self):
+        """Quello che hai guardato su Jellyfin: lo aggiungo ai visti. Restituisce quanti sono nuovi."""
+        from core import streaming, visti
+        try:
+            self.attivita = streaming.attivita_jellyfin()
+            return visti.unisci_jellyfin(self.attivita)
+        except Exception:
+            logging.exception("jellyfin visti")
+            return 0
+
+    def aggiorna_visti(self, sempre=False):
+        """Solo i visti (veloce, senza ricontrollare online). Avvisa le pagine se è cambiato qualcosa."""
+        if self.in_corso or self.analisi is None:
+            return
+
+        def lavora():
+            prima = (self.attivita or {}).get("continua")
+            nuovi = self._leggi_jellyfin()
+            if nuovi or sempre or prima != (self.attivita or {}).get("continua"):
+                media.applica_visti(self.analisi)
+                for fn in list(self.ascoltatori):
+                    self.app.after(0, fn)
+        threading.Thread(target=lavora, daemon=True).start()
+
+    def segna(self, serie, st, ep, visto):
+        """Segna a mano un episodio come visto / non visto e aggiorna subito le pagine."""
+        from core import visti
+        visti.segna(serie, st, ep, visto)
+        if self.analisi is not None:
+            media.applica_visti(self.analisi)
+        for fn in list(self.ascoltatori):
+            fn()
 
 
 def archivio(app):
@@ -207,8 +243,12 @@ class PaginaLibreria(ctk.CTkFrame):
         self.l_cart = etichetta(testa.azioni, "", DIM, 12)
         self.l_cart.pack(side="right", padx=8)
 
+        self.continua = ctk.CTkFrame(self, fg_color="transparent")
+        self.continua.grid(row=1, column=0, columnspan=2, sticky="ew")
+        self.grid_rowconfigure(1, weight=0)
+        self.grid_rowconfigure(2, weight=1)
         self.sx = card(self, width=320, corner_radius=14)
-        self.sx.grid(row=1, column=0, sticky="nsw", padx=(0, 12))
+        self.sx.grid(row=2, column=0, sticky="nsw", padx=(0, 12))
         self.sx.pack_propagate(False)
         self.e_cerca = campo(self.sx, placeholder_text="Cerca una serie o un film…", height=32)
         self.e_cerca.pack(fill="x", padx=10, pady=(10, 6))
@@ -216,15 +256,61 @@ class PaginaLibreria(ctk.CTkFrame):
         self.elenco = ctk.CTkScrollableFrame(self.sx, fg_color="transparent", scrollbar_button_color=LINE2)
         self.elenco.pack(fill="both", expand=True, padx=4, pady=(0, 8))
         self.dx = ctk.CTkScrollableFrame(self, fg_color="transparent", scrollbar_button_color=LINE2)
-        self.dx.grid(row=1, column=1, sticky="nsew")
+        self.dx.grid(row=2, column=1, sticky="nsew")
         self.dx.grid_columnconfigure(0, weight=1)
         self.mostra()
         if self.arch.analisi is None:
             self.arch.carica()
+        else:
+            self.arch.aggiorna_visti()
+
+    def _continua(self):
+        """In cima: gli episodi lasciati a metà e i prossimi da guardare (da Jellyfin)."""
+        svuota(self.continua)
+        att = self.arch.attivita or {}
+        voci, visti_k = [], set()
+        for v in att.get("continua", []) + att.get("prossimi", []):
+            k = (v["serie"], v["stagione"], v["episodio"], v["titolo"])
+            if k in visti_k:
+                continue
+            visti_k.add(k)
+            voci.append(v)
+        if not voci:
+            return
+        f = card(self.continua, corner_radius=14)
+        f.pack(fill="x", pady=(0, 10))
+        etichetta(f, "▶  Continua a guardare", TXT, 14, True).pack(anchor="w", padx=14, pady=(10, 4))
+        riga = ctk.CTkFrame(f, fg_color="transparent")
+        riga.pack(fill="x", padx=10, pady=(0, 10))
+        from core import visti
+        for v in voci[:5]:
+            serie = visti.nome_serie(v) if v["tipo"] == "episodio" else v["titolo"]
+            b = ctk.CTkFrame(riga, fg_color=CARD2, corner_radius=10, cursor="hand2")
+            b.pack(side="left", padx=4)
+            etichetta(b, serie, TXT, 12, True, anchor="w").pack(anchor="w", padx=10, pady=(6, 0))
+            if v["tipo"] == "episodio":
+                sotto = f"S{v['stagione']:02d}E{v['episodio']:02d} · {v['titolo']}"[:40]
+            else:
+                sotto = "Film"
+            etichetta(b, sotto, DIM, 11, anchor="w").pack(anchor="w", padx=10)
+            if v.get("percentuale"):
+                barra = ctk.CTkProgressBar(b, width=180, height=5, progress_color=CINEMA, fg_color=LINE2)
+                barra.set(min(v["percentuale"], 100) / 100)
+                barra.pack(anchor="w", padx=10, pady=(4, 0))
+                resto = f"mancano {v['minuti_restanti']} min" if v.get("minuti_restanti") else f"{v['percentuale']}%"
+                etichetta(b, resto, CINEMA, 10).pack(anchor="w", padx=10, pady=(0, 6))
+            else:
+                etichetta(b, "da iniziare", CINEMA, 10).pack(anchor="w", padx=10, pady=(2, 6))
+            s = next((x for x in (self.arch.analisi or []) if catalogo.chiave(x["nome"]) == catalogo.chiave(serie)),
+                     None)
+            if s:
+                for w in [b] + list(b.winfo_children()):
+                    w.bind("<Button-1>", lambda e, s=s: self.scegli(s))
 
     def mostra(self):
         if not self.winfo_exists():
             return
+        self._continua()
         cart = cartella_media()
         self.l_cart.configure(text=cart)
         if not cart or not os.path.isdir(cart):
@@ -287,7 +373,8 @@ class PaginaLibreria(ctk.CTkFrame):
                 stato, col = "completa", ACC
             r = ctk.CTkFrame(f, fg_color="transparent")
             r.pack(fill="x", padx=10, pady=(0, 6))
-            l2 = etichetta(r, f"{testo_st}  ·  {n_ep} episodi", DIM, 11)
+            vis = f"  ·  {s['n_visti']} visti" if s.get("n_visti") else ""
+            l2 = etichetta(r, f"{testo_st}  ·  {n_ep} episodi{vis}", DIM, 11)
             l2.pack(side="left")
             l3 = etichetta(r, stato, col, 11, True)
             l3.pack(side="right")
@@ -345,16 +432,34 @@ class PaginaLibreria(ctk.CTkFrame):
                 pillola(riga, f"{len(v['hai'])} di {v['totale']}  ✓", ACC).pack(side="left", padx=8)
             if v["arrivo"]:
                 pillola(riga, f"{len(v['arrivo'])} in arrivo", CINEMA).pack(side="left")
+            visti_st = set(v.get("visti", []))
+            usciti = set(v["hai"]) | {m[0] for m in v["mancano"]} | {m[0] for m in v.get("visti_senza_file", [])}
+            if usciti and not usciti <= visti_st:
+                bottone_c(riga, "Segna stagione vista", lambda s=s, st=st, u=sorted(usciti): self._segna_tutti(
+                    s, st, u, True), stile="fantasma", width=150, height=24).pack(side="right")
+            elif usciti:
+                bottone_c(riga, "Togli «visto»", lambda s=s, st=st, u=sorted(usciti): self._segna_tutti(
+                    s, st, u, False), stile="fantasma", width=120, height=24).pack(side="right")
+            if visti_st:
+                pillola(riga, f"{len(visti_st & usciti)} visti", DIM).pack(side="right", padx=8)
             griglia = ctk.CTkFrame(f, fg_color="transparent")
             griglia.pack(fill="x", padx=12, pady=(0, 6))
-            numeri = sorted(set(v["hai"]) | {m[0] for m in v["mancano"]} | {a[0] for a in v["arrivo"]})
+            numeri = sorted(usciti | {a[0] for a in v["arrivo"]})
             mancanti = {m[0] for m in v["mancano"]}
             arrivo = {a[0] for a in v["arrivo"]}
             for j, n in enumerate(numeri):
                 col = BAD if n in mancanti else CINEMA if n in arrivo else ACC
-                ctk.CTkLabel(griglia, text=f"{n}", width=38, height=26, corner_radius=7, font=font(11, True),
-                             fg_color=tema.tinta(col, .2), text_color=col).grid(row=j // 20, column=j % 20, padx=2,
-                                                                                 pady=2)
+                visto = n in visti_st
+                if visto and n not in v["hai"]:
+                    col = DIM   # visto e poi cancellato: va bene così
+                pa = ctk.CTkLabel(griglia, text=f"✓{n}" if visto else f"{n}", width=38, height=26, corner_radius=7,
+                                  font=font(11, True), fg_color=tema.tinta(col, .08 if visto else .2), text_color=col,
+                                  cursor="hand2" if n not in arrivo else "")
+                pa.grid(row=j // 20, column=j % 20, padx=2, pady=2)
+                if n not in arrivo:
+                    pa.bind("<Button-1>", lambda e, s=s, st=st, n=n, vi=visto: self.arch.segna(s["nome"], st, n, not vi))
+                    tema.suggerimento(pa, lambda n=n, visto=visto: f"Episodio {n}: " + (
+                        "visto — clic per togliere" if visto else "clic per segnarlo come visto"))
             dettagli = [f"✕ E{n:02d}  {t}  ·  {data_it(d)}" for n, t, d in v["mancano"]] + \
                        [f"⏳ E{n:02d}  {t}  ·  {data_it(d)} ({fra_giorni(d)})" for n, t, d in v["arrivo"]]
             if dettagli:
@@ -362,6 +467,15 @@ class PaginaLibreria(ctk.CTkFrame):
                                                                                                   pady=(0, 10))
             else:
                 ctk.CTkFrame(f, height=6, fg_color="transparent").pack()
+
+
+    def _segna_tutti(self, s, st, episodi, visto):
+        from core import visti
+        d = visti.carica()
+        for n in episodi:
+            visti.segna(s["nome"], st, n, visto, d=d)
+        visti.salva(d)
+        self.arch.segna(s["nome"], st, episodi[0], visto)
 
 
 # =========================================================================== uscite
@@ -719,6 +833,9 @@ def avvia_guardiano_streaming(app):
     def controlla():
         def lavora():
             guardando = impostazioni.carica().get("sveglio_streaming", True) and streaming.sta_guardando()
+            stato["giri"] = stato.get("giri", 0) + 1
+            if (stato["sveglio"] and not guardando) or stato["giri"] % 10 == 0:
+                archivio(app).aggiorna_visti()   # hai appena finito di guardare (o ogni 10 minuti)
             if guardando != stato["sveglio"]:
                 stato["sveglio"] = guardando
                 app.after(0, lambda: streaming.tieni_sveglio(guardando))   # va chiamato dal thread principale

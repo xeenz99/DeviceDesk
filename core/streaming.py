@@ -420,3 +420,80 @@ def pacchetto_risveglio(mac, broadcast="255.255.255.255"):
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
         s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         s.sendto(dati, (broadcast, 9))
+
+
+# --------------------------------------------------------------------------- Jellyfin: cosa hai guardato
+def _id_utente(token):
+    """Id dell'utente di DeviceDesk su Jellyfin (lo salvo, così lo chiedo una volta sola)."""
+    imp = impostazioni.carica()
+    if imp.get("jellyfin_id"):
+        return imp["jellyfin_id"]
+    try:
+        io = _richiesta("GET", "/Users/Me", token=token, timeout=10)
+        uid = io.get("Id") if io else None
+    except RuntimeError:
+        uid = None
+    if not uid:
+        nome = imp.get("jellyfin_utente") or "casa"
+        utenti = _richiesta("GET", "/Users", token=token, timeout=10) or []
+        uid = next((u["Id"] for u in utenti if u.get("Name") == nome), utenti[0]["Id"] if utenti else None)
+    if uid:
+        impostazioni.imposta("jellyfin_id", uid)
+    return uid
+
+
+def _elementi(percorsi, token):
+    """Prova gli indirizzi nell'ordine (cambiano tra le versioni di Jellyfin) e restituisce gli elementi."""
+    errore = None
+    for p in percorsi:
+        try:
+            r = _richiesta("GET", p, token=token, timeout=20)
+        except RuntimeError as exc:
+            errore = exc
+            continue
+        if isinstance(r, dict):
+            return r.get("Items") or []
+        if isinstance(r, list):
+            return r
+    if errore:
+        raise errore
+    return []
+
+
+def _voce(it):
+    """Un elemento di Jellyfin in forma semplice."""
+    ud = it.get("UserData") or {}
+    durata = it.get("RunTimeTicks") or 0
+    posizione = ud.get("PlaybackPositionTicks") or 0
+    return {"tipo": "episodio" if it.get("Type") == "Episode" else "film" if it.get("Type") == "Movie" else it.get("Type"),
+            "serie": it.get("SeriesName") or "", "stagione": it.get("ParentIndexNumber"),
+            "episodio": it.get("IndexNumber"), "titolo": it.get("Name") or "", "anno": it.get("ProductionYear"),
+            "percorso": it.get("Path") or "", "visto": bool(ud.get("Played")),
+            "data": (ud.get("LastPlayedDate") or "")[:10],
+            "percentuale": round(ud.get("PlayedPercentage") or (100 * posizione / durata if durata else 0)),
+            "minuti_restanti": round((durata - posizione) / 600_000_000) if durata else None}
+
+
+def attivita_jellyfin():
+    """Quello che hai guardato con Jellyfin (TV, telefono, browser).
+    Restituisce {"visti": [...], "continua": [...], "prossimi": [...]} oppure None se Jellyfin non c'è."""
+    token = impostazioni.carica().get("jellyfin_token")
+    if not token or not in_esecuzione():
+        return None
+    uid = _id_utente(token)
+    if not uid:
+        return None
+    campi = "Fields=Path,ProviderIds&EnableUserData=true"
+    visti = _elementi([f"/Users/{uid}/Items?IncludeItemTypes=Episode,Movie&Recursive=true&IsPlayed=true&{campi}",
+                       f"/Items?userId={uid}&IncludeItemTypes=Episode,Movie&Recursive=true&IsPlayed=true&{campi}"], token)
+    try:
+        continua = _elementi([f"/Users/{uid}/Items/Resume?MediaTypes=Video&Limit=12&{campi}",
+                              f"/UserItems/Resume?userId={uid}&MediaTypes=Video&Limit=12&{campi}"], token)
+    except RuntimeError:
+        continua = []
+    try:
+        prossimi = _elementi([f"/Shows/NextUp?userId={uid}&Limit=12&{campi}"], token)
+    except RuntimeError:
+        prossimi = []
+    return {"visti": [_voce(i) for i in visti], "continua": [_voce(i) for i in continua],
+            "prossimi": [_voce(i) for i in prossimi]}

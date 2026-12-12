@@ -318,6 +318,35 @@ def _():
     return stati
 
 
+@prova("visti: un episodio visto e cancellato non risulta mancante")
+def _():
+    from core import media, visti
+    os.environ["LOCALAPPDATA"] = tempfile.mkdtemp()
+    oggi = media.dt.date(2026, 12, 12)
+    scheda = {"_embedded": {"episodes": [{"season": 1, "number": n, "name": f"E{n}", "airdate": "2023-01-0" + str(n)}
+                                         for n in range(1, 6)]}}
+    conf = media.confronta({1: {3: "a", 5: "b"}}, scheda, oggi)
+    analisi = [{"nome": "The Last of Us", "info": {}, "stagioni": conf, "locale": {1: {3: "a", 5: "b"}}}]
+    media.applica_visti(analisi)
+    assert analisi[0]["mancanti"] == 3, analisi[0]["mancanti"]
+    visti.segna("The Last of Us", 1, 4, True)
+    visti.segna("the.last.of.us", 1, 1, True)   # stessa serie scritta in un altro modo
+    media.applica_visti(analisi)
+    v = analisi[0]["stagioni"][1]
+    assert analisi[0]["mancanti"] == 1 and [m[0] for m in v["mancano"]] == [2], v
+    assert v["visti"] == [1, 4] and analisi[0]["n_visti"] == 2, v
+    visti.segna("The Last of Us", 1, 4, False)   # tolto a mano: Jellyfin non lo rimette
+    n = visti.unisci_jellyfin({"visti": [{"tipo": "episodio", "serie": "TLOU", "stagione": 1, "episodio": 4,
+                                          "percorso": r"E:\FILM\Serie TV\The Last of Us\Stagione 01\x.mkv",
+                                          "data": "2026-12-12"},
+                                         {"tipo": "episodio", "serie": "TLOU", "stagione": 1, "episodio": 2,
+                                          "percorso": r"E:\FILM\Serie TV\The Last of Us\Stagione 01\y.mkv",
+                                          "data": "2026-12-12"}]})
+    media.applica_visti(analisi)
+    assert n == 1 and analisi[0]["mancanti"] == 1 and v["visti"] == [1, 2], (n, v)
+    return v
+
+
 @prova("TV e streaming: installa e configura Jellyfin, librerie, scheda di rete")
 def _():
     from core import impostazioni, streaming
@@ -331,7 +360,40 @@ def _():
     nomi = [v["Name"] for v in streaming._richiesta("GET", "/Library/VirtualFolders", token=cred["token"])]
     assert {"Serie TV", "Anime", "Film"} <= set(nomi), nomi
     assert streaming.sta_guardando() is False
-    return {"esito": esito, "librerie": nomi, "scheda": streaming.scheda_di_rete(), "riposo": streaming.stati_riposo(),
+    # visti: un piccolo video di prova, lo segno come visto su Jellyfin e DeviceDesk deve accorgersene
+    from core import visti
+    import cv2
+    import numpy as np
+    cartella_ep = os.path.join(cart, "Serie TV", "Prova Visti", "Stagione 01")
+    os.makedirs(cartella_ep, exist_ok=True)
+    video = os.path.join(cartella_ep, "Prova Visti - S01E01.mp4")
+    w = cv2.VideoWriter(video, cv2.VideoWriter_fourcc(*"mp4v"), 10, (320, 240))
+    for i in range(30):
+        w.write(np.full((240, 320, 3), i * 8, np.uint8))
+    w.release()
+    streaming.aggiorna_librerie()
+    uid = streaming._id_utente(cred["token"])
+    trovato = None
+    for _ in range(40):
+        time.sleep(3)
+        el = streaming._elementi([f"/Users/{uid}/Items?IncludeItemTypes=Episode&Recursive=true&Fields=Path",
+                                  f"/Items?userId={uid}&IncludeItemTypes=Episode&Recursive=true&Fields=Path"],
+                                 cred["token"])
+        trovato = next((e for e in el if "Prova Visti" in (e.get("Path") or "")), None)
+        if trovato:
+            break
+    assert trovato, "Jellyfin non ha trovato l'episodio di prova"
+    for p in (f"/Users/{uid}/PlayedItems/{trovato['Id']}", f"/UserPlayedItems/{trovato['Id']}?userId={uid}"):
+        try:
+            streaming._richiesta("POST", p, token=cred["token"])
+            break
+        except RuntimeError:
+            continue
+    att = streaming.attivita_jellyfin()
+    assert any(v["stagione"] == 1 and v["episodio"] == 1 and "Prova Visti" in v["percorso"] for v in att["visti"]), att
+    visti.unisci_jellyfin(att)
+    assert (1, 1) in visti.episodi_visti(visti.carica(), "Prova Visti"), visti.carica()
+    return {"esito": esito, "librerie": nomi, "attivita": att, "scheda": streaming.scheda_di_rete(), "riposo": streaming.stati_riposo(),
             "versione": streaming.in_esecuzione().get("Version")}
 
 

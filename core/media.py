@@ -196,6 +196,7 @@ def analizza_libreria(cartella, avanzamento=None, forza=False):
         out.append({"nome": nome, "locale": stagioni, "info": inf, "stagioni": conf, "mancanti": mancanti,
                     "stagioni_assenti": stagioni_assenti, "trovata": sc is not None, "anime": anime})
     _salva_cache(cache)
+    applica_visti(out)
     if tmdb.attivo():   # titoli italiani dei film
         film_it = []
         for titolo, anno, percorso in film:
@@ -208,6 +209,28 @@ def analizza_libreria(cartella, avanzamento=None, forza=False):
         analizza_libreria.film_info = {p: f for _, _, p, f in film_it if f}
         tmdb.salva_cache()
     return out, film
+
+
+def applica_visti(analisi, d=None):
+    """Segna gli episodi visti (da Jellyfin o a mano). Un episodio visto che non hai più non conta come mancante."""
+    from core import visti
+    d = d or visti.carica()
+    for s in analisi:
+        gia = visti.episodi_visti(d, s["nome"])
+        if not gia and s["info"].get("nome"):
+            gia = visti.episodi_visti(d, s["info"]["nome"])
+        mancanti = 0
+        for st, v in s["stagioni"].items():
+            tutti = v.get("_mancano_tutti", v["mancano"])
+            v["_mancano_tutti"] = tutti
+            v["visti"] = sorted(ep for (sst, ep) in gia if sst == st)
+            v["mancano"] = [m for m in tutti if (st, m[0]) not in gia]
+            v["visti_senza_file"] = [m for m in tutti if (st, m[0]) in gia]
+            if v["hai"]:
+                mancanti += len(v["mancano"])
+        s["mancanti"] = mancanti
+        s["n_visti"] = len(gia)
+    return analisi
 
 
 # --------------------------------------------------------------------------- uscite
@@ -231,7 +254,9 @@ def consigliati_divisi(analisi, film=(), forza=False):
     Con TMDB: consigli veri e in italiano. Senza: serie in onda con i tuoi generi (TVmaze, in inglese)."""
     if tmdb.attivo():
         try:
-            ids_serie = [s["info"]["id"] for s in analisi if s["info"].get("fonte") == "tmdb" and s["info"].get("id")]
+            # prima le serie che guardi di più (episodi visti), poi quelle che hai solo nella cartella
+            ordinate = sorted(analisi, key=lambda s: -s.get("n_visti", 0))
+            ids_serie = [s["info"]["id"] for s in ordinate if s["info"].get("fonte") == "tmdb" and s["info"].get("id")]
             info_film = getattr(analizza_libreria, "film_info", {})
             ids_film = [f["id"] for f in info_film.values()]
             visti = {("tv", i) for i in ids_serie} | {("movie", i) for i in ids_film}
