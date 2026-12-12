@@ -269,7 +269,7 @@ class VistaAvvio(ctk.CTkFrame):
                 pillola(riga, "tutti gli utenti", DIM).pack(side="left", padx=8)
             etichetta(t, v["eseguibile"], DIM, 11, anchor="w").pack(anchor="w")
             var = ctk.BooleanVar(value=v["attivo"])
-            sw = interruttore(f, "", var, width=50)
+            sw = interruttore(f, "", var, width=56)
             sw.configure(command=lambda v=v, var=var: self._cambia(v, var))
             sw.pack(side="right", padx=16)
 

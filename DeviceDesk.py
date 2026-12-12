@@ -1688,8 +1688,13 @@ class App(ctk.CTk):
         riga = ctk.CTkFrame(basso, fg_color="transparent")
         riga.pack(side="bottom", fill="x", pady=(0, 4))
         self._voce(riga, "impostazioni", "⚙", "Impostazioni", side="left")
-        self.b_tema = ctk.CTkButton(riga, text="☀" if tema.scuro() else "☾", width=40, height=38, corner_radius=9,
-                                    fg_color="transparent", hover_color=CARD2, text_color=TXT, font=font(16),
+        from ui.finestra import _font_icone
+        fi = _font_icone()
+        # icone di Windows: E706 = sole, E708 = luna (se il carattere manca uso del testo)
+        self._icone_tema = ("\uE706", "\uE708") if fi else ("Chiaro", "Scuro")
+        self.b_tema = ctk.CTkButton(riga, text=self._icone_tema[0 if tema.scuro() else 1], width=40, height=38,
+                                    corner_radius=9, fg_color="transparent", hover_color=CARD2, text_color=TXT,
+                                    font=ctk.CTkFont(family=fi, size=15) if fi else font(11),
                                     command=self.cambia_tema)
         self.b_tema.pack(side="right")
 
@@ -1762,12 +1767,12 @@ class App(ctk.CTk):
         nuovo = "Chiaro" if tema.scuro() else "Scuro"
         impostazioni.imposta("tema", nuovo)
         self.applica_tema(nuovo)
-        if "impostazioni" in self.pagine:
-            self.pagine["impostazioni"].tema.set(nuovo)
 
     def applica_tema(self, modo):
         tema.imposta_tema(modo)
-        self.b_tema.configure(text="☀" if tema.scuro() else "☾")
+        self.b_tema.configure(text=self._icone_tema[0 if tema.scuro() else 1])
+        if "impostazioni" in self.pagine:
+            self.pagine["impostazioni"].tema.set(modo)
         colora_cornice(self, barra_classica=self.cornice is None)
         attuale = next((k for k, p in self.pagine.items() if p is self.attuale), "riepilogo")
         self.vai(attuale)
@@ -1943,8 +1948,9 @@ def giro_di_prova(app, cartella):
                     passi.append(("scheda", s))
             if chiave == "telefoni" and tema_nome == "Scuro":
                 passi += [("vista", "backup"), ("vista", "pulizia"), ("vista", "diagnosi")]
-    passi += [("tema", "Scuro"), ("pagina", "riepilogo"), ("massimizza", None), ("massimizza", None),
-              ("diagnosi", None)]
+    passi += [("tema", "Scuro"), ("analisi_foto", None), ("scheda_foto", "Video_brevi"),
+              ("scheda_foto", "Scure_o_vuote"), ("scheda_foto", "Foto_simili"), ("pagina", "riepilogo"),
+              ("massimizza", None), ("massimizza", None), ("diagnosi", None)]
     stato = {"i": 0, "n": 0, "tema": "Scuro"}
 
     def foto(nome):
@@ -1986,6 +1992,20 @@ def giro_di_prova(app, cartella):
                 app.pagine["telefoni"].vista(val)
             elif tipo == "massimizza":
                 app.barra_titolo.massimizza() if app.barra_titolo else app.state("zoomed")
+            elif tipo == "analisi_foto":
+                cartella_foto = _foto_di_prova()
+                app.vai("foto")
+                f = app.pagine["foto"]
+                f.sorg.set(cartella_foto)
+                f.dest.set(cartella_foto)
+                f.modo.set("Lascia dove sono")
+                f.analizza()
+                attesa = 12000
+            elif tipo == "scheda_foto":
+                f = app.pagine["foto"]
+                f.scheda, f.pagina = val, 0
+                f.disegna()
+                attesa = 4000
             elif tipo == "diagnosi":
                 app.vai("pc", "Diagnosi")
                 app.pagine["pc"].diagnostica()
@@ -1996,6 +2016,46 @@ def giro_di_prova(app, cartella):
             attesa = 5000
         app.after(attesa, lambda: (foto(f"{stato['tema']}_{tipo}_{val}"), app.after(200, passo)))
     app.after(3000, passo)
+
+
+def _foto_di_prova():
+    """Cartella di foto e video finti per il giro di prova: simili, scure, piccole, un video breve."""
+    import random
+    import tempfile
+    from PIL import ImageDraw
+    d = tempfile.mkdtemp(prefix="foto_prova_")
+    random.seed(1)
+
+    def foto(nome, colore, lato=(1600, 1200), seme=1, spost=0, exif=True):
+        im = Image.new("RGB", lato, colore)
+        dr = ImageDraw.Draw(im)
+        r = random.Random(seme)
+        for _ in range(60):
+            x, y = r.randint(0, lato[0]), r.randint(0, lato[1])
+            dr.ellipse([x + spost, y, x + spost + 120, y + 90], fill=(r.randint(0, 255), r.randint(0, 255), r.randint(0, 255)))
+        e = Image.Exif()
+        if exif:
+            e[271], e[306] = "samsung", "2025:04:20 21:31:22"
+        im.save(os.path.join(d, nome), exif=e)
+    foto("IMG_20250420_213122.jpg", (40, 90, 160))
+    foto("IMG_20250420_213124.jpg", (40, 90, 160), spost=4)
+    foto("IMG_20250420_213125.jpg", (40, 90, 160), spost=8)
+    foto("IMG_20250501_100000.jpg", (200, 120, 40), seme=5)
+    Image.new("RGB", (1600, 1200), (4, 4, 6)).save(os.path.join(d, "IMG_20250502_235959.jpg"))
+    foto("IMG_20250503_120000.jpg", (90, 160, 90), lato=(480, 360), seme=7)
+    try:
+        import cv2
+        import numpy as np
+        w = cv2.VideoWriter(os.path.join(d, "VID_20250504_101010.mp4"), cv2.VideoWriter_fourcc(*"mp4v"), 15, (640, 360))
+        for i in range(22):
+            fr = np.zeros((360, 640, 3), np.uint8)
+            fr[:] = (30 + i * 5, 80, 160)
+            cv2.circle(fr, (100 + i * 20, 180), 50, (255, 255, 255), -1)
+            w.write(fr)
+        w.release()
+    except Exception:
+        pass
+    return d
 
 
 if __name__ == "__main__":

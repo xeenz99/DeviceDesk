@@ -90,15 +90,17 @@ def bottone(master, testo, cmd, primario=True, stile=None, **kw):
     """stile: "primario", "secondario", "fantasma" o "pericolo"."""
     stile = stile or ("primario" if primario else "secondario")
     colori = {
-        "primario": dict(fg_color=PRIM, hover_color=PRIM_H, text_color=PRIM_T, border_width=0),
+        "primario": dict(fg_color=PRIM, hover_color=PRIM_H, text_color=PRIM_T, border_width=0,
+                         text_color_disabled=("#c3c9fa", "#b3bbff")),
         "secondario": dict(fg_color=CARD2, hover_color=LINE, text_color=TXT, border_width=1, border_color=LINE),
         "fantasma": dict(fg_color="transparent", hover_color=CARD2, text_color=TXT, border_width=0),
         "pericolo": dict(fg_color=tinta(BAD, .14), hover_color=tinta(BAD, .26), text_color=BAD, border_width=0),
     }[stile]
     colori.update(kw.pop("colori", {}))
     altezza = kw.pop("height", 36)
+    colori.setdefault("text_color_disabled", DIM)
     return ctk.CTkButton(master, text=testo, command=cmd, height=altezza, corner_radius=9,
-                         font=font(13, stile == "primario"), text_color_disabled=DIM, **colori, **kw)
+                         font=font(13, stile == "primario"), **colori, **kw)
 
 
 def card(master, **kw):
@@ -127,6 +129,8 @@ def casella(master, testo, variabile, colore_on=PRIM, **kw):
 
 
 def interruttore(master, testo, variabile, **kw):
+    kw.setdefault("switch_width", 46)
+    kw.setdefault("switch_height", 24)
     return ctk.CTkSwitch(master, text=testo, variable=variabile, font=font(13), text_color=TXT,
                          progress_color=PRIM, button_color=BIANCO, button_hover_color=BIANCO,
                          fg_color=LINE2, **kw)

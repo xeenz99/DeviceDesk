@@ -61,6 +61,8 @@ def valuta_disco(d):
         peggiora(ATTENZIONE)
         note.append(f"{errori} errori di lettura/scrittura non corretti registrati dal disco.")
     t = d.get("temp")
+    if isinstance(t, (int, float)) and t > 150:   # alcuni dischi la riportano in Kelvin
+        t = d["temp"] = round(t - 273.15)
     if isinstance(t, (int, float)) and t > 0:
         if t >= 70:
             peggiora(PROBLEMA)
