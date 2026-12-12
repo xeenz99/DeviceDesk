@@ -246,6 +246,20 @@ def _():
     return m
 
 
+@prova("sincronizza: serie dalla cartella e controllo online (TVmaze)")
+def _():
+    from core import catalogo
+    m = catalogo.nuovi_nomi(["Serie/The Last of Us/S01/Abbandonata S01E07 [720p].mkv",
+                             "Anime/Sakamoto Days (2025)/S01/Episode 1 S01E01 [1080p].mp4"], online=True)
+    assert m["Serie/The Last of Us/S01/Abbandonata S01E07 [720p].mkv"] == \
+        "Serie TV/The Last of Us/Stagione 01/The Last of Us - S01E07 - Abbandonata.mkv", m
+    assert m["Anime/Sakamoto Days (2025)/S01/Episode 1 S01E01 [1080p].mp4"].startswith("Serie TV/Sakamoto Days/"), m
+    online = catalogo.controlla_online(["The Last of Us", "Sakamoto Days", "Abbandonata xyz"])
+    assert online["The Last of Us"] == "The Last of Us", online
+    assert online["Abbandonata xyz"] == "", online
+    return online
+
+
 with open(os.path.join(USCITA, "prove.json"), "w", encoding="utf-8") as f:
     json.dump(esiti, f, indent=2, ensure_ascii=False, default=str)
 errori = [e for e in esiti if e["esito"] != "OK"]

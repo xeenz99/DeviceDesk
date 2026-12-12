@@ -39,6 +39,13 @@ RE_SOLO_EPISODIO = re.compile(r"(?<![a-z0-9])(?:episodio|episode|ep\.?|puntata|e
 RE_CARTELLA_STAGIONE = re.compile(r"(?:^|[ ._-])(?:stagione|season|serie|st\.?|s)[ ._-]*(\d{1,2})(?![0-9])", re.I)
 RE_NUMERO_INIZIALE = re.compile(r"^(\d{1,3})(?![0-9])[ ._-]*")
 
+# cartelle che contengono tante serie: non sono il nome di una serie
+CONTENITORI = {"serie", "serie tv", "serietv", "series", "tv", "tv shows", "show", "shows", "anime", "cartoni",
+               "cartoni animati", "film", "films", "movies", "movie", "video", "videos", "download", "downloads",
+               "torrent", "torrents", "nuovi", "nuove", "da vedere", "visti", "completed", "complete", "media",
+               "documentari", "telefilm", "fiction"}
+RE_TITOLO_GENERICO = re.compile(r"^(?:episode|episodio|ep|puntata|capitolo|chapter)\s*\d+$", re.I)
+
 PAROLE_MINUSCOLE = {"di", "da", "del", "della", "dei", "e", "il", "la", "le", "lo", "gli", "un", "una", "of", "the",
                     "and", "a", "an", "in", "on", "to", "for", "at"}
 
@@ -161,19 +168,38 @@ def analizza(rel):
     return {**info, "tipo": "altro"}
 
 
+def serie_da_cartelle(cartelle):
+    """Il nome della serie dalle cartelle, partendo da quella più vicina al file.
+    Salta le cartelle di stagione («S01», «Stagione 2») e i contenitori («Serie», «Anime»);
+    da una cartella-pacchetto («The.Last.of.Us.S02.1080p…») tiene la parte prima della stagione."""
+    for c in reversed(cartelle):
+        if c.strip().lower() in CONTENITORI:
+            continue
+        m = re.search(r"(?<![a-z0-9])s\d{1,2}(?:e\d{1,3})?(?![0-9])|(?:stagione|season)[ ._-]*\d", c, re.I)
+        if m:
+            nome = pulisci(c[:m.start()])
+            if nome:
+                return nome
+            continue   # «S01», «Stagione 2»: si sale
+        nome = pulisci(c)
+        if nome and nome.lower() not in CONTENITORI:
+            return nome
+    return ""
+
+
 def _episodio(info, cartelle, prima, dopo, stagione, ep, fine):
-    serie = pulisci(prima)
-    if not serie:   # il nome della serie è nelle cartelle
-        for c in reversed(cartelle):
-            if stagione_da_cartella(c):
-                serie = nome_da_cartella_stagione(c)
-                if serie:
-                    break
-                continue
-            serie = pulisci(c)
-            if serie:
-                break
+    davanti = pulisci(prima)
+    da_cartella = serie_da_cartelle(cartelle)
     titolo = pulisci(_spazi(dopo).lstrip("-– "))
+    if da_cartella and davanti and chiave(davanti) != chiave(da_cartella) \
+            and not chiave(davanti).startswith(chiave(da_cartella)):
+        # «The Last of Us/S01/Abbandonata S01E07.mkv»: il testo davanti è il titolo dell'episodio
+        serie = da_cartella
+        titolo = titolo or davanti
+    else:
+        serie = davanti or da_cartella
+    if titolo and RE_TITOLO_GENERICO.match(titolo):
+        titolo = ""
     if titolo and (RE_ANNO.fullmatch(titolo) or len(titolo) > 70 or titolo.isdigit()):
         titolo = ""
     return {**info, "tipo": "episodio", "serie": maiuscole(serie) or "Serie senza nome", "stagione": stagione,
@@ -181,7 +207,7 @@ def _episodio(info, cartelle, prima, dopo, stagione, ep, fine):
 
 
 # --------------------------------------------------------------------------- nomi nuovi
-def nuovi_nomi(percorsi, titoli=True):
+def nuovi_nomi(percorsi, titoli=True, online=False):
     """{rel_vecchio: rel_nuovo} per tutti i percorsi (quelli non riconosciuti restano uguali).
 
     Le serie scritte in modi diversi finiscono nella stessa cartella, con il nome scritto meglio."""
@@ -191,7 +217,14 @@ def nuovi_nomi(percorsi, titoli=True):
         if a["tipo"] == "episodio":
             varianti[chiave(a["serie"])][a["serie"]] += 1
 
+    ufficiali = {}
+    if online and varianti:
+        verifica = controlla_online([max(c, key=c.get) for c in varianti.values()])
+        ufficiali = {chiave(n): u for n, u in verifica.items() if u}
+
     def bel_nome(nome):
+        if chiave(nome) in ufficiali:
+            return ufficiali[chiave(nome)]
         conti = varianti.get(chiave(nome))
         if not conti:
             return nome
@@ -226,6 +259,82 @@ def nuovi_nomi(percorsi, titoli=True):
     return out
 
 
+# --------------------------------------------------------------------------- nomi originali e controllo online
+REGISTRO = ".devicedesk_rinomina.json"
+
+
+def originali(cartella):
+    """{nome_attuale: nome_originale} per i file che DeviceDesk ha già spostato nella cartella del PC."""
+    import json
+    try:
+        with open(os.path.join(cartella, REGISTRO), encoding="utf-8") as f:
+            fatti = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    attuale_a_orig = {}
+    for vecchio, nuovo in fatti:   # in ordine: segue le catene di più riordini
+        attuale_a_orig[nuovo] = attuale_a_orig.pop(vecchio, vecchio)
+    return attuale_a_orig
+
+
+def nuovi_nomi_cartella(cartella, percorsi, titoli=True, online=False):
+    """Come nuovi_nomi, ma per i file già spostati in passato ragiona sul nome originale
+    (così un riordino sbagliato si corregge da solo)."""
+    orig = originali(cartella) if cartella else {}
+    sorgente = {rel: orig.get(rel, rel) for rel in percorsi}
+    mappa = nuovi_nomi(list(sorgente.values()), titoli, online)
+    return {rel: mappa[sorgente[rel]] for rel in percorsi}
+
+
+def _file_cache_online():
+    from core import android
+    return os.path.join(android.cartella_dati(), "serie_online.json")
+
+
+def nome_ufficiale(nome, cache=None, timeout=6):
+    """Cerca la serie su TVmaze (gratuito). Restituisce il nome ufficiale, "" se non esiste, None se offline."""
+    import json
+    import urllib.parse
+    import urllib.request
+    k = chiave(nome)
+    if cache is not None and k in cache:
+        return cache[k]
+    try:
+        url = "https://api.tvmaze.com/search/shows?q=" + urllib.parse.quote(nome)
+        req = urllib.request.Request(url, headers={"User-Agent": "DeviceDesk"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            risultati = json.loads(r.read().decode("utf-8", "replace"))
+    except Exception:
+        return None
+    trovato = ""
+    for x in risultati[:5]:
+        show = x.get("show") or {}
+        nomi = [show.get("name", "")] + [a.get("name", "") for a in (show.get("akas") or []) if isinstance(a, dict)]
+        if any(chiave(n) == k or (len(k) > 5 and chiave(n).startswith(k)) for n in nomi if n):
+            trovato = show.get("name", "")
+            break
+    if cache is not None:
+        cache[k] = trovato
+    return trovato
+
+
+def controlla_online(nomi_serie):
+    """{nome: nome_ufficiale o "" (non trovata) o None (senza internet)} con una piccola cache sul PC."""
+    import json
+    try:
+        with open(_file_cache_online(), encoding="utf-8") as f:
+            cache = json.load(f)
+    except (OSError, ValueError):
+        cache = {}
+    out = {n: nome_ufficiale(n, cache) for n in nomi_serie}
+    try:
+        with open(_file_cache_online(), "w", encoding="utf-8") as f:
+            json.dump(cache, f, ensure_ascii=False)
+    except OSError:
+        pass
+    return out
+
+
 def riassunto(mappa):
     """Per l'anteprima: {serie: {stagione: n_episodi}}, n_film, n_invariati."""
     serie = collections.defaultdict(collections.Counter)
@@ -242,9 +351,9 @@ def riassunto(mappa):
     return {k: dict(sorted(v.items())) for k, v in sorted(serie.items())}, film, invariati
 
 
-def applica_a_locali(locali, titoli=True):
+def applica_a_locali(locali, titoli=True, cartella=None, online=False):
     """Trasforma l'elenco dei file del PC ({rel: (dim, percorso)}) con i nomi nuovi, per la sincronizzazione."""
-    mappa = nuovi_nomi(list(locali), titoli)
+    mappa = nuovi_nomi_cartella(cartella, list(locali), titoli, online)
     return {mappa[rel]: v for rel, v in locali.items()}
 
 
@@ -259,8 +368,12 @@ def riordina_pc(cartella, mappa, log=print):
         a = os.path.join(cartella, *nuovo.split("/"))
         if os.path.exists(a) or not os.path.exists(da):
             continue
-        os.makedirs(os.path.dirname(a), exist_ok=True)
-        os.rename(da, a)
+        try:
+            os.makedirs(os.path.dirname(a), exist_ok=True)
+            os.rename(da, a)
+        except OSError:
+            log(f"  saltato (aperto in un altro programma): {vecchio}")
+            continue
         fatti.append([vecchio, nuovo])
     # cartelle rimaste vuote
     for radice, dirs, files in os.walk(cartella, topdown=False):
@@ -298,21 +411,35 @@ def annulla_riordino(cartella, log=print):
     p = os.path.join(cartella, ".devicedesk_rinomina.json")
     with open(p, encoding="utf-8") as f:
         fatti = json.load(f)
-    n = 0
+    n, bloccati = 0, []
     for vecchio, nuovo in reversed(fatti):
         da = os.path.join(cartella, *nuovo.split("/"))
         a = os.path.join(cartella, *vecchio.split("/"))
         if os.path.exists(da) and not os.path.exists(a):
-            os.makedirs(os.path.dirname(a), exist_ok=True)
-            os.rename(da, a)
-            n += 1
+            try:
+                os.makedirs(os.path.dirname(a), exist_ok=True)
+                os.rename(da, a)
+                n += 1
+            except OSError:   # file aperto da un altro programma: lo salto e vado avanti
+                bloccati.append([vecchio, nuovo])
     try:
         import ctypes
         ctypes.windll.kernel32.SetFileAttributesW(p, 0x80)
     except Exception:
         pass
-    os.remove(p)
-    log(f"Rimessi {n} file com'erano.")
+    if bloccati:   # restano da rimettere: riprovando più tardi si completano
+        with open(p, "w", encoding="utf-8") as f:
+            json.dump(list(reversed(bloccati)), f, ensure_ascii=False, indent=1)
+    else:
+        os.remove(p)
+    for radice, _, _ in os.walk(cartella, topdown=False):
+        if radice != cartella and not os.listdir(radice):
+            try:
+                os.rmdir(radice)
+            except OSError:
+                pass
+    log(f"Rimessi {n} file com'erano." + (f" {len(bloccati)} file sono aperti in un altro programma: chiudilo e "
+                                          "premi di nuovo «Annulla il riordino del PC»." if bloccati else ""))
     return n
 
 

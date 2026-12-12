@@ -1437,6 +1437,7 @@ class PaginaSincronizza(ctk.CTkFrame):
     def anteprima(self):
         if not self.pc.get() or not os.path.isdir(self.pc.get()):
             return messagebox.showwarning(APP, "Scegli prima la cartella del PC.")
+        self.app.stato("Preparo l'anteprima e controllo i nomi delle serie online…")
         FinestraAnteprima(self, self.pc.get(), self.titoli.get(), self.scrivi)
 
     # ------------------------------------------------------------ Wi-Fi
@@ -1522,7 +1523,7 @@ class PaginaSincronizza(ctk.CTkFrame):
             try:
                 loc = sincronizza.elenco_locale(self.pc.get())
                 if self.ordina.get():
-                    loc = catalogo.applica_a_locali(loc, self.titoli.get())
+                    loc = catalogo.applica_a_locali(loc, self.titoli.get(), self.pc.get())
                 rem = sincronizza.elenco_remoto(ser, self.tel.get())
                 cop, tog, _ = sincronizza.piano(loc, rem, self.specchio.get(),
                                                 sincronizza.copiati_prima(android.id_stabile(ser), self.tel.get()))

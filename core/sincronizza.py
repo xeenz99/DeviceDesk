@@ -140,20 +140,20 @@ def _push(seriale, locale, remoto, timeout):
 
 
 def sincronizza(seriale, cartella_pc, cartella_tel, specchio=False, log=print, avanzamento=None, stop=None,
-                controlla_altrove=True, ordina=False, titoli=True, ordina_pc=False):
+                controlla_altrove=True, ordina=False, titoli=True, ordina_pc=False, online=True):
     """Esegue la sincronizzazione. avanzamento(dict) riceve: file, n, tot_file, byte, tot_byte, velocita.
     ordina=True: serie TV e film vengono rinominati e messi in cartelle (Serie TV/Nome/Stagione 01/…) sul telefono."""
     stop = stop or threading.Event()
     cartella_tel = cartella_tel.rstrip("/")
     log("Confronto le cartelle…")
     if ordina and ordina_pc:
-        mappa = catalogo.nuovi_nomi(list(elenco_locale(cartella_pc)), titoli)
+        mappa = catalogo.nuovi_nomi_cartella(cartella_pc, list(elenco_locale(cartella_pc)), titoli, online)
         if any(a != b for a, b in mappa.items()):
             log("Sistemo i nomi anche nella cartella del PC…")
             catalogo.riordina_pc(cartella_pc, mappa, log)
     locali = elenco_locale(cartella_pc)
     if ordina:
-        locali = catalogo.applica_a_locali(locali, titoli)
+        locali = catalogo.applica_a_locali(locali, titoli, cartella_pc, online)
     remoti = elenco_remoto(seriale, cartella_tel)
     tel_id = android.id_stabile(seriale)  # uguale via cavo e via Wi-Fi
     nostri = copiati_prima(tel_id, cartella_tel)
@@ -161,6 +161,34 @@ def sincronizza(seriale, cartella_pc, cartella_tel, specchio=False, log=print, a
 
     for rel in parziali:  # copie interrotte la volta precedente
         android.shell(f"rm -f {q(cartella_tel + '/' + rel)}", seriale)
+
+    # file già copiati da DeviceDesk con un altro nome (es. dopo aver cambiato l'ordine delle serie):
+    # li rinomino sul telefono invece di ricopiarli
+    vecchi = {}
+    for rel, dim in remoti.items():
+        if rel in nostri and rel not in locali and not rel.endswith(".part"):
+            vecchi.setdefault(dim, []).append(rel)
+    spostati = 0
+    for rel in list(da_copiare):
+        dim = locali[rel][0]
+        if dim < 1024 * 1024 or not vecchi.get(dim):
+            continue
+        vecchio = vecchi[dim].pop(0)
+        nuovo = f"{cartella_tel}/{rel}"
+        android.shell(f"mkdir -p {q(posixpath.dirname(nuovo))} && mv -f {q(cartella_tel + '/' + vecchio)} {q(nuovo)}",
+                      seriale)
+        if _dimensione_remota(seriale, nuovo) == dim:
+            da_copiare.remove(rel)
+            nostri.discard(vecchio)
+            nostri.add(rel)
+            if vecchio in da_togliere:
+                da_togliere.remove(vecchio)
+            spostati += 1
+            log(f"  ↪ rinominato sul telefono: {vecchio}  →  {rel}")
+    if spostati:
+        _salva_copiati(tel_id, cartella_tel, nostri)
+        # cartelle rimaste vuote dopo gli spostamenti
+        android.shell(f"find {q(cartella_tel)} -mindepth 1 -type d -empty -delete 2>/dev/null", seriale)
 
     if controlla_altrove and da_copiare:
         log("Controllo se questi file ci sono già da un'altra parte sul telefono…")

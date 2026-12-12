@@ -93,20 +93,22 @@ class FinestraCartelleTel(ctk.CTkToplevel):
 class FinestraAnteprima(ctk.CTkToplevel):
     """Come verranno chiamati e ordinati i file sul telefono (serie per stagione, film)."""
 
-    def __init__(self, master, cartella_pc, titoli, log):
+    def __init__(self, master, cartella_pc, titoli, log, online=True):
         super().__init__(master)
         self.title("Anteprima: serie TV e film")
         self.geometry("980x720")
         self.configure(fg_color=tema.BG)
         self.cartella, self.log = cartella_pc, log
         locali = sincronizza.elenco_locale(cartella_pc)
-        self.mappa = catalogo.nuovi_nomi(list(locali), titoli)
+        self.mappa = catalogo.nuovi_nomi_cartella(cartella_pc, list(locali), titoli, online)
         serie, film, invariati = catalogo.riassunto(self.mappa)
+        verifica = catalogo.controlla_online(list(serie)) if online and serie else {}
         episodi = sum(sum(s.values()) for s in serie.values())
         etichetta(self, f"{len(serie)} serie ({episodi} episodi)  ·  {film} film  ·  {invariati} file lasciati come sono",
                   TXT, 15, True).pack(anchor="w", padx=18, pady=(14, 2))
-        etichetta(self, "Così finiranno sul telefono. I file del PC non vengono toccati, a meno che tu prema "
-                        "«Riordina anche sul PC».", DIM, 12).pack(anchor="w", padx=18)
+        etichetta(self, "Così finiranno sul telefono. ✓ = serie confermata online (TVmaze), ⚠ = nome da controllare. "
+                        "I file del PC non vengono toccati, a meno che tu prema «Riordina anche sul PC».", DIM, 12,
+                  wraplength=900, justify="left").pack(anchor="w", padx=18)
         corpo = ctk.CTkFrame(self, fg_color="transparent")
         corpo.pack(fill="both", expand=True, padx=18, pady=10)
         corpo.grid_columnconfigure(1, weight=1)
@@ -118,8 +120,10 @@ class FinestraAnteprima(ctk.CTkToplevel):
         if not serie:
             etichetta(sx, "Nessuna serie riconosciuta.", DIM, 12).pack(anchor="w", padx=8)
         for nome, stagioni in serie.items():
-            etichetta(sx, nome, TXT, 13, True, anchor="w", wraplength=230, justify="left").pack(anchor="w", padx=8,
-                                                                                               pady=(6, 0))
+            esito = verifica.get(nome)
+            segno = "  ✓" if esito else "  ⚠ non trovata online" if esito == "" else ""
+            etichetta(sx, nome + segno, WARN if esito == "" else TXT, 13, True, anchor="w", wraplength=230,
+                      justify="left").pack(anchor="w", padx=8, pady=(6, 0))
             for st, n in stagioni.items():
                 etichetta(sx, f"   {st}  ·  {n} episodi" if n != 1 else f"   {st}  ·  1 episodio", DIM, 12).pack(anchor="w", padx=8)
         if film:
