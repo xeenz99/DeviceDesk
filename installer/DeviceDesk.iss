@@ -38,6 +38,6 @@ Name: "{group}\Disinstalla {#AppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\DeviceDesk.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\DeviceDesk.exe"; Description: "Avvia {#AppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\DeviceDesk.exe"; Description: "Avvia {#AppName}"; Flags: nowait postinstall skipifsilent runasoriginaluser
 ; dopo un aggiornamento automatico (installazione silenziosa) riapre DeviceDesk
-Filename: "{app}\DeviceDesk.exe"; Flags: nowait; Check: WizardSilent
+Filename: "{app}\DeviceDesk.exe"; Flags: nowait runasoriginaluser; Check: WizardSilent
