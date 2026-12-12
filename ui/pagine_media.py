@@ -84,6 +84,7 @@ class Archivio:
                 self.in_corso = False
                 for fn in list(self.ascoltatori):
                     self.app.after(0, fn)
+            controlla_pulizia(self.app)
         threading.Thread(target=lavora, daemon=True).start()
 
 
@@ -109,6 +110,7 @@ class Archivio:
                 media.applica_visti(self.analisi)
                 for fn in list(self.ascoltatori):
                     self.app.after(0, fn)
+            controlla_pulizia(self.app)
         threading.Thread(target=lavora, daemon=True).start()
 
     def segna(self, serie, st, ep, visto):
@@ -264,9 +266,32 @@ class PaginaLibreria(ctk.CTkFrame):
         else:
             self.arch.aggiorna_visti()
 
+    def _banner_pulizia(self):
+        """«Hai già visto N episodi ancora sul disco»: un clic e scegli cosa cancellare."""
+        from core import pulizia_visti
+
+        def lavora():
+            c = pulizia_visti.candidati(cartella_media())
+
+            def metti():
+                if not self.winfo_exists() or not c:
+                    return
+                sicuri = [x for x in c if x["sicuro"]]
+                n, peso = len(sicuri) or len(c), pulizia_visti.gb(sum(x["dimensione"] for x in (sicuri or c)))
+                f = ctk.CTkFrame(self.continua, fg_color=tema.tinta(CINEMA, .12), corner_radius=12)
+                f.pack(fill="x", pady=(0, 8))
+                testo = (f"🧹  Hai già visto {n} file ancora sul disco ({peso})" if sicuri else
+                         f"🧹  {n} file aperti di recente col lettore del PC: forse li hai finiti ({peso})")
+                etichetta(f, testo, TXT, 13, True).pack(side="left", padx=14, pady=8)
+                bottone_c(f, "Scegli cosa cancellare…", lambda: FinestraPulizia(self.app, c), width=200,
+                          height=28).pack(side="right", padx=10)
+            self.after(0, metti)
+        threading.Thread(target=lavora, daemon=True).start()
+
     def _continua(self):
         """In cima: gli episodi lasciati a metà e i prossimi da guardare (da Jellyfin)."""
         svuota(self.continua)
+        self._banner_pulizia()
         att = self.arch.attivita or {}
         voci, visti_k = [], set()
         for v in att.get("continua", []) + att.get("prossimi", []):
@@ -658,6 +683,124 @@ def avvia_controllo_uscite(app, primo=120_000, ogni=6 * 3600 * 1000):
             threading.Thread(target=lavora, daemon=True).start()
         app.after(ogni, controlla)
     app.after(primo, controlla)
+
+
+# =========================================================================== pulizia dopo la visione
+class FinestraPulizia(ctk.CTkToplevel):
+    """Episodi e film già visti: scegli cosa cancellare per recuperare spazio."""
+
+    def __init__(self, app, voci):
+        super().__init__(app)
+        self.app = app
+        self.title("Già visti: li cancello?")
+        self.geometry(f"760x600+{app.winfo_rootx() + 200}+{app.winfo_rooty() + 80}")
+        self.configure(fg_color=tema.BG)
+        self.transient(app)
+        self.voci = voci
+        etichetta(self, "Hai già visto questi: li cancello per recuperare spazio?", TXT, 16, True).pack(
+            anchor="w", padx=20, pady=(16, 2))
+        etichetta(self, "Quelli con la spunta li hai finiti (su Jellyfin o segnati a mano). Quelli senza spunta li hai "
+                        "aperti con un lettore del PC: controlla tu. Restano segnati come «visti» nella Libreria.",
+                  DIM, 12, anchor="w", justify="left", wraplength=710).pack(anchor="w", padx=20)
+        self.elenco = ctk.CTkScrollableFrame(self, fg_color=CARD, corner_radius=12, scrollbar_button_color=LINE2)
+        self.elenco.pack(fill="both", expand=True, padx=20, pady=10)
+        self.scelte = []
+        gruppo = None
+        for v in voci:
+            if v["serie"] != gruppo:
+                gruppo = v["serie"]
+                sezione(self.elenco, gruppo).pack(anchor="w", padx=8, pady=(8, 2))
+            var = ctk.BooleanVar(value=v["sicuro"])
+            from core import pulizia_visti
+            riga = ctk.CTkFrame(self.elenco, fg_color="transparent")
+            riga.pack(fill="x", padx=6)
+            ctk.CTkCheckBox(riga, text=v["titolo"], variable=var, fg_color=CINEMA, hover_color=CINEMA_H,
+                            border_color=LINE2, text_color=TXT, font=font(12), command=self._totale).pack(side="left")
+            etichetta(riga, pulizia_visti.gb(v["dimensione"]), DIM, 11).pack(side="right", padx=6)
+            if not v["sicuro"]:
+                etichetta(riga, v["fonte"], WARN, 11).pack(side="right", padx=6)
+            self.scelte.append((v, var))
+        sotto = ctk.CTkFrame(self, fg_color="transparent")
+        sotto.pack(fill="x", padx=20, pady=(0, 14))
+        self.cestino = ctk.BooleanVar(value=impostazioni.carica().get("pulizia_cestino", True))
+        ctk.CTkCheckBox(sotto, text="Nel Cestino (si possono recuperare)", variable=self.cestino, fg_color=CINEMA,
+                        hover_color=CINEMA_H, border_color=LINE2, text_color=TXT, font=font(12),
+                        command=lambda: impostazioni.imposta("pulizia_cestino", self.cestino.get())).pack(side="left")
+        self.b_canc = bottone_c(sotto, "Cancella", self.cancella, width=170)
+        self.b_canc.pack(side="right")
+        bottone_c(sotto, "Tienili, non chiedere più", self.tieni, primario=False, width=190).pack(side="right", padx=8)
+        bottone_c(sotto, "Più tardi", self.destroy, stile="fantasma", width=90).pack(side="right")
+        self._totale()
+        self.after(200, self.lift)
+
+    def _scelti(self):
+        return [v for v, var in self.scelte if var.get()]
+
+    def _totale(self):
+        from core import pulizia_visti
+        scelti = self._scelti()
+        self.b_canc.configure(text=f"Cancella {len(scelti)} ({pulizia_visti.gb(sum(v['dimensione'] for v in scelti))})",
+                              state="normal" if scelti else "disabled")
+
+    def tieni(self):
+        from core import pulizia_visti
+        pulizia_visti.tieni([v["percorso"] for v in self._scelti()] or [v["percorso"] for v, _ in self.scelte])
+        self.destroy()
+        archivio(self.app).carica()
+
+    def cancella(self):
+        from core import pulizia_visti, streaming
+        scelti = self._scelti()
+        if not scelti:
+            return
+        if not self.cestino.get() and not messagebox.askyesno(
+                APP, f"Cancello definitivamente {len(scelti)} file, senza passare dal Cestino?\nNon si potranno "
+                     "recuperare.", parent=self):
+            return
+        self.b_canc.configure(state="disabled", text="Cancello…")
+        cestino = self.cestino.get()
+
+        def lavora():
+            liberati, falliti = pulizia_visti.cancella(scelti, cestino, cartella_media(), logging.info)
+            streaming.aggiorna_librerie()
+
+            def fine():
+                testo = f"Liberati {pulizia_visti.gb(liberati)}"
+                if falliti:
+                    testo += f" · {len(falliti)} non cancellati (forse aperti in un lettore)"
+                if cestino and liberati:
+                    testo += " · lo spazio torna libero quando svuoti il Cestino"
+                self.app.stato(testo)
+                if self.winfo_exists():
+                    self.destroy()
+                archivio(self.app).carica()
+            self.app.after(0, fine)
+        threading.Thread(target=lavora, daemon=True).start()
+
+
+def controlla_pulizia(app):
+    """Se ci sono file già visti, lo dico (al massimo ogni 6 ore) e apro la finestra per scegliere."""
+    from core import pulizia_visti
+    if not impostazioni.carica().get("pulizia_chiedi", True) or getattr(app, "_pulizia_aperta", False):
+        return
+    try:
+        voci = pulizia_visti.da_avvisare(cartella_media())
+    except Exception:
+        logging.exception("pulizia visti")
+        return
+    if not voci:
+        return
+    peso = pulizia_visti.gb(sum(v["dimensione"] for v in voci))
+    app.after(0, lambda: app.notifica("Già visti", f"{len(voci)} file che hai già visto occupano {peso}: "
+                                                   "apri DeviceDesk per scegliere se cancellarli."))
+
+    tutti = pulizia_visti.candidati(cartella_media()) or voci
+
+    def apri():
+        app._pulizia_aperta = True
+        fin = FinestraPulizia(app, tutti)
+        fin.bind("<Destroy>", lambda e: setattr(app, "_pulizia_aperta", False) if e.widget is fin else None)
+    app.after(0, apri)
 
 
 # =========================================================================== raccolta
