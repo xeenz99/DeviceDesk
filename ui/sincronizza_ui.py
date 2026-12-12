@@ -121,7 +121,7 @@ class FinestraAnteprima(ctk.CTkToplevel):
             etichetta(sx, nome, TXT, 13, True, anchor="w", wraplength=230, justify="left").pack(anchor="w", padx=8,
                                                                                                pady=(6, 0))
             for st, n in stagioni.items():
-                etichetta(sx, f"   {st}  ·  {n} episodi", DIM, 12).pack(anchor="w", padx=8)
+                etichetta(sx, f"   {st}  ·  {n} episodi" if n != 1 else f"   {st}  ·  1 episodio", DIM, 12).pack(anchor="w", padx=8)
         if film:
             sezione(sx, f"Film: {film}").pack(anchor="w", padx=8, pady=(12, 2))
 

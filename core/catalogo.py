@@ -269,9 +269,26 @@ def riordina_pc(cartella, mappa, log=print):
                 os.rmdir(radice)
             except OSError:
                 pass
-    if fatti:
-        with open(os.path.join(cartella, ".devicedesk_rinomina.json"), "w", encoding="utf-8") as f:
-            json.dump(fatti, f, ensure_ascii=False, indent=1)
+    if fatti:   # si aggiunge alle volte precedenti: «Annulla» le disfa tutte, dalla più recente
+        registro = os.path.join(cartella, ".devicedesk_rinomina.json")
+        prima = []
+        try:
+            with open(registro, encoding="utf-8") as f:
+                prima = json.load(f)
+        except (OSError, ValueError):
+            pass
+        try:
+            import ctypes
+            ctypes.windll.kernel32.SetFileAttributesW(registro, 0x80)
+        except Exception:
+            pass
+        with open(registro, "w", encoding="utf-8") as f:
+            json.dump(prima + fatti, f, ensure_ascii=False, indent=1)
+        try:   # file nascosto, per non disturbare
+            import ctypes
+            ctypes.windll.kernel32.SetFileAttributesW(registro, 0x02)
+        except Exception:
+            pass
     log(f"Riordinati {len(fatti)} file nella cartella del PC.")
     return len(fatti)
 
@@ -289,6 +306,11 @@ def annulla_riordino(cartella, log=print):
             os.makedirs(os.path.dirname(a), exist_ok=True)
             os.rename(da, a)
             n += 1
+    try:
+        import ctypes
+        ctypes.windll.kernel32.SetFileAttributesW(p, 0x80)
+    except Exception:
+        pass
     os.remove(p)
     log(f"Rimessi {n} file com'erano.")
     return n

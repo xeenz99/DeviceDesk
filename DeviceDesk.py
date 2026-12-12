@@ -1282,6 +1282,7 @@ class PaginaSincronizza(ctk.CTkFrame):
         self.altrove = ctk.BooleanVar(value=imp.get("altrove", True))
         self.ordina = ctk.BooleanVar(value=imp.get("ordina", False))
         self.titoli = ctk.BooleanVar(value=imp.get("titoli", True))
+        self.ordina_pc = ctk.BooleanVar(value=imp.get("ordina_pc", False))
         self.wifi = list(imp.get("wifi", []))
         self.stop = threading.Event()
         self.in_corso = False
@@ -1326,6 +1327,10 @@ class PaginaSincronizza(ctk.CTkFrame):
                         variable=self.titoli, fg_color=PRIM, hover_color=PRIM_H, checkmark_color="#ffffff",
                         border_color=LINE2, text_color=TXT, font=font(12), command=self.salva).pack(anchor="w", padx=(28, 0),
                                                                                                     pady=2)
+        ctk.CTkCheckBox(opz, text="Sistema i nomi anche nella cartella del PC (si può annullare dall'anteprima)",
+                        variable=self.ordina_pc, fg_color=PRIM, hover_color=PRIM_H, checkmark_color="#ffffff",
+                        border_color=LINE2, text_color=TXT, font=font(12), command=self.salva).pack(anchor="w", padx=(28, 0),
+                                                                                                    pady=2)
 
         wf = ctk.CTkFrame(box, fg_color=CARD2, corner_radius=12)
         wf.grid(row=3, column=0, columnspan=3, sticky="ew", padx=16, pady=(0, 14))
@@ -1367,7 +1372,8 @@ class PaginaSincronizza(ctk.CTkFrame):
         sincronizza.salva_impostazioni({"cartella_pc": self.pc.get(), "cartella_tel": self.tel.get(),
                                         "specchio": self.specchio.get(), "auto": self.auto.get(),
                                         "altrove": self.altrove.get(), "ordina": self.ordina.get(),
-                                        "titoli": self.titoli.get(), "wifi": self.wifi[-5:]})
+                                        "titoli": self.titoli.get(), "ordina_pc": self.ordina_pc.get(),
+                                        "wifi": self.wifi[-5:]})
 
     def scrivi(self, msg):
         self.after(0, lambda: (self.log.insert("end", msg + "\n"), self.log.see("end")))
@@ -1554,7 +1560,7 @@ class PaginaSincronizza(ctk.CTkFrame):
                     sincronizza.sincronizza(ser, self.pc.get(), self.tel.get(), self.specchio.get(),
                                             self.scrivi, self._avanzamento, self.stop,
                                             controlla_altrove=self.altrove.get(), ordina=self.ordina.get(),
-                                            titoli=self.titoli.get())
+                                            titoli=self.titoli.get(), ordina_pc=self.ordina_pc.get())
                     self.ultima_firma = sincronizza.firma_cartella(self.pc.get())
                     self.ultimo_tel = ser
                     self.after(0, lambda: (self.barra.set(1), self.l_file.configure(text="Sincronizzato ✓")))

@@ -140,12 +140,17 @@ def _push(seriale, locale, remoto, timeout):
 
 
 def sincronizza(seriale, cartella_pc, cartella_tel, specchio=False, log=print, avanzamento=None, stop=None,
-                controlla_altrove=True, ordina=False, titoli=True):
+                controlla_altrove=True, ordina=False, titoli=True, ordina_pc=False):
     """Esegue la sincronizzazione. avanzamento(dict) riceve: file, n, tot_file, byte, tot_byte, velocita.
     ordina=True: serie TV e film vengono rinominati e messi in cartelle (Serie TV/Nome/Stagione 01/…) sul telefono."""
     stop = stop or threading.Event()
     cartella_tel = cartella_tel.rstrip("/")
     log("Confronto le cartelle…")
+    if ordina and ordina_pc:
+        mappa = catalogo.nuovi_nomi(list(elenco_locale(cartella_pc)), titoli)
+        if any(a != b for a, b in mappa.items()):
+            log("Sistemo i nomi anche nella cartella del PC…")
+            catalogo.riordina_pc(cartella_pc, mappa, log)
     locali = elenco_locale(cartella_pc)
     if ordina:
         locali = catalogo.applica_a_locali(locali, titoli)
