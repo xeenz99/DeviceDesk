@@ -347,6 +347,55 @@ def _():
     return v
 
 
+@prova("raccolta: riconosce, controlla la durata, sposta in Serie TV, annulla")
+def _():
+    import cv2
+    import numpy as np
+    from core import catalogo, raccolta
+    os.environ["LOCALAPPDATA"] = tempfile.mkdtemp()
+    src, dst = tempfile.mkdtemp(), tempfile.mkdtemp()
+    video = os.path.join(src, "The.Last.of.Us.S01E03.1080p.WEB.mp4")
+    w = cv2.VideoWriter(video, cv2.VideoWriter_fourcc(*"mp4v"), 10, (320, 240))
+    for i in range(40):
+        w.write(np.full((240, 320, 3), i * 5, np.uint8))
+    w.release()
+    for nome in ("Film.In.Scaricamento.2020.mkv.!qB",):
+        open(os.path.join(src, nome), "wb").write(b"x" * 10)
+    vecchio = time.time() - 3600
+    for n in os.listdir(src):
+        os.utime(os.path.join(src, n), (vecchio, vecchio))
+    raccolta.aggiungi_cartella(src, "sposta")
+    fatti, dubbi = raccolta.raccogli(dst)
+    # 4 secondi di video contro un episodio da più di un'ora: deve fermarsi a chiedere
+    assert not fatti and len(dubbi) == 1 and "dura" in dubbi[0]["motivo"], (fatti, dubbi)
+    assert dubbi[0]["nuovo"].startswith("Serie TV/The Last of Us/Stagione 01/"), dubbi[0]["nuovo"]
+    riusciti = raccolta.conferma(dubbi[0])
+    arrivo = os.path.join(dst, *dubbi[0]["nuovo"].split("/"))
+    assert riusciti and os.path.exists(arrivo) and not os.path.exists(video), (riusciti, arrivo)
+    raccolta.annulla(raccolta.stato()["storico"][-1])
+    assert os.path.exists(video) and not os.path.exists(arrivo)
+    assert raccolta.nuovi(dst) == {}, "annullato: non deve riprenderlo"
+    return {"motivo": dubbi[0]["motivo"], "nuovo": dubbi[0]["nuovo"]}
+
+
+@prova("analisi video: durata e animazione")
+def _():
+    import cv2
+    import numpy as np
+    from core import analisi_video
+    d = tempfile.mkdtemp()
+    p = os.path.join(d, "cartone.mp4")
+    w = cv2.VideoWriter(p, cv2.VideoWriter_fourcc(*"mp4v"), 25, (640, 360))
+    for i in range(300):
+        f = np.full((360, 640, 3), (200, 150, 90), np.uint8)
+        cv2.circle(f, (100 + i, 180), 60, (30, 200, 250), -1)
+        w.write(f)
+    w.release()
+    r = analisi_video.descrivi(p)
+    assert r["durata"] and abs(r["durata"] - 0.2) < 0.05 and r["animazione"] > 0.7, r
+    return r
+
+
 @prova("TV e streaming: installa e configura Jellyfin, librerie, scheda di rete")
 def _():
     from core import impostazioni, streaming

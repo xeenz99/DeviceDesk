@@ -148,7 +148,8 @@ def scheda_serie(nome):
         for e in s.get("episodes", []):
             titolo = e.get("name") or ""
             episodi.append({"season": n, "number": e.get("episode_number"), "airdate": e.get("air_date"),
-                            "name": "" if RE_TITOLO_SEGNAPOSTO.match(titolo) else titolo, "type": "regular"})
+                            "name": "" if RE_TITOLO_SEGNAPOSTO.match(titolo) else titolo, "type": "regular",
+                            "runtime": e.get("runtime")})
     prossimo = d.get("next_episode_to_air") or None
     reti = d.get("networks") or []
     return {

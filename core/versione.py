@@ -1,5 +1,5 @@
 """Versione di DeviceDesk e repository GitHub da cui arrivano gli aggiornamenti."""
 
-VERSIONE = "1.5.0"
+VERSIONE = "1.6.0"
 # repository GitHub "proprietario/nome": si può cambiare anche da %LOCALAPPDATA%\DeviceDesk\aggiornamenti.json
 REPO = "xeenz99/DeviceDesk"

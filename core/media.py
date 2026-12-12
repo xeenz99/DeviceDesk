@@ -412,6 +412,11 @@ def verifica_nomi(cartella, percorsi=None, titoli=True, forza=False):
             elif any(n not in ep_online[st] for n in range(primo, ultimo + 1)):
                 voce.update(stato=CONTROLLARE, motivo=f"la stagione {st} online ha {len(ep_online[st])} episodi: "
                                                       f"E{ultimo:02d} non esiste")
+            if sc is not None and voce["stato"] == SICURO:   # durata ufficiale (per controllare il file)
+                for e in (sc.get("_embedded") or {}).get("episodes") or []:
+                    if e.get("season") == st and e.get("number") == primo and e.get("runtime"):
+                        voce["durata_attesa"] = e["runtime"] * (ultimo - primo + 1)
+                        break
             if sc is not None and italiano() and voce["stato"] == SICURO:
                 voce["nuovo"] = _nome_italiano(nuovo, a, sc, st, primo, ultimo, titoli)
                 voce["serie"] = catalogo._sicuro(sc.get("name") or serie)

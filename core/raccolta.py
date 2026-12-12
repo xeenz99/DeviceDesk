@@ -12,7 +12,7 @@ import shutil
 import threading
 import time
 
-from core import android, catalogo, impostazioni, media, tmdb
+from core import analisi_video, android, catalogo, impostazioni, media, tmdb
 
 # file ancora in scaricamento (qBittorrent, browser, uTorrent, Transmission…)
 IN_CORSO = (".part", ".!qb", ".crdownload", ".tmp", ".download", ".!ut", ".partial", ".opdownload", ".dd_parziale")
@@ -168,18 +168,27 @@ def esamina(destinazione, s=None, adesso=None):
             base = {"sorgente": p, "rel": rel, "cartella": sorg, "modo": modi.get(sorg, "sposta"), "dimensione": dim}
             if v is None:   # non riconosciuto
                 if dim >= MIN_SCONOSCIUTI and os.path.splitext(rel)[1].lower() in catalogo.VIDEO:
+                    motivo = "non riconosco né una serie né un film dal nome"
+                    try:
+                        dentro = analisi_video.descrivi(p)
+                    except Exception:
+                        dentro = {}
+                    if dentro.get("sembra"):
+                        motivo += f" · dalle immagini sembra: {dentro['sembra']}"
+                    if dentro.get("durata"):
+                        motivo += f" ({_durata(dentro['durata'])})"
                     dubbi.append({**base, "nuovo": "", "destinazione": "", "stato": media.CONTROLLARE, "tipo": "altro",
-                                  "motivo": "non riconosco né una serie né un film"})
+                                  "motivo": motivo})
                 continue
             if v["stato"] == media.ESCLUSO:
                 continue
             voce = {**base, "nuovo": v["nuovo"], "tipo": v["tipo"], "stato": v["stato"], "motivo": v["motivo"],
                     "serie": v.get("serie"), "stagione": v.get("stagione"), "episodio": v.get("episodio"),
                     "destinazione": os.path.join(destinazione, *v["nuovo"].split("/"))}
+            trovato = None
             if v["tipo"] == "film" and voce["stato"] == media.SICURO and v["originale"] not in catalogo.correzioni()[
                     "conferma"]:
                 # un film si sposta da solo solo se TMDB lo conosce (se no «Video vacanza 2019» diventerebbe un film)
-                trovato = None
                 if tmdb.attivo():
                     a = catalogo.analizza(v["originale"])
                     try:
@@ -188,6 +197,11 @@ def esamina(destinazione, s=None, adesso=None):
                         trovato = None
                 if not trovato:
                     voce.update(stato=media.CONTROLLARE, motivo="film non trovato online: controlla il titolo")
+            if voce["stato"] == media.SICURO and not v.get("sottotitolo") and \
+                    v["originale"] not in catalogo.correzioni()["conferma"]:
+                motivo = controlla_contenuto(p, voce, v, trovato if v["tipo"] == "film" else None)
+                if motivo:
+                    voce.update(stato=media.CONTROLLARE, motivo=motivo)
             if voce["stato"] == media.SICURO and os.path.exists(voce["destinazione"]):
                 if os.path.getsize(voce["destinazione"]) == dim:
                     voce["gia_presente"] = True
@@ -195,6 +209,45 @@ def esamina(destinazione, s=None, adesso=None):
                     voce.update(stato=media.CONTROLLARE, motivo="c'è già un file con lo stesso nome (ma diverso)")
             (pronti if voce["stato"] == media.SICURO else dubbi).append(voce)
     return pronti, dubbi
+
+
+def _durata(minuti):
+    m = int(round(minuti))
+    return f"{m // 60}h {m % 60:02d}m" if m >= 60 else f"{m} min"
+
+
+def controlla_contenuto(percorso, voce, v, film_tmdb=None):
+    """Guarda dentro il video: durata giusta? anime davvero animato? Restituisce il motivo del dubbio o ""."""
+    try:
+        durata = analisi_video.durata_minuti(percorso)
+    except Exception:
+        durata = None
+    if durata is not None:
+        if v["tipo"] == "episodio":
+            attesa = v.get("durata_attesa")
+            if attesa and (durata < attesa * 0.6 or durata > attesa * 1.7):
+                return f"dura {_durata(durata)}, l'episodio ufficiale ne dura {_durata(attesa)}: forse è sbagliato o incompleto"
+            if not attesa and durata < 5:
+                return f"dura solo {_durata(durata)}: troppo poco per un episodio"
+        else:
+            attesa = None
+            if film_tmdb and film_tmdb.get("id"):
+                try:
+                    attesa = tmdb.dettagli_film(film_tmdb["id"]).get("durata")
+                except Exception:
+                    attesa = None
+            if attesa and durata < attesa * 0.7:
+                return f"dura {_durata(durata)}, il film ufficiale ne dura {_durata(attesa)}: forse è incompleto"
+            if not attesa and durata < 50:
+                return f"dura solo {_durata(durata)}: non sembra un film"
+    if voce["nuovo"].startswith(catalogo.CARTELLA_ANIME + "/"):
+        try:
+            anim = analisi_video.stima_animazione(percorso)
+        except Exception:
+            anim = None
+        if anim is not None and anim < 0.15:
+            return "va negli Anime ma le immagini sembrano riprese dal vero"
+    return ""
 
 
 # --------------------------------------------------------------------------- spostamento
