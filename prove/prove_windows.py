@@ -281,6 +281,25 @@ def _():
             "consigli": [c["info"]["nome"] for c in consigli[:8]], "arrivo": len(arrivo)}
 
 
+@prova("nomi verificati: si rinomina solo ciò che esiste davvero online")
+def _():
+    from core import media
+    d = tempfile.mkdtemp()
+    rels = ["Serie/The Last of Us/S01/Abbandonata S01E07 [720p].mkv", "Serie/The Last of Us/S01/Pippo S01E15.mkv",
+            "Nome Inventato Xyzq S01E01.mkv"]
+    for rel in rels:
+        p = os.path.join(d, *rel.split("/"))
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        open(p, "wb").close()
+    stati = {v["originale"]: (v["stato"], v["motivo"]) for v in media.verifica_nomi(d)}
+    assert stati[rels[0]][0] == media.SICURO, stati
+    assert stati[rels[1]][0] == media.CONTROLLARE, stati
+    assert stati[rels[2]][0] == media.CONTROLLARE, stati
+    m = media.mappa_sicura(d, rels)
+    assert m[rels[1]] == rels[1] and m[rels[2]] == rels[2], m
+    return stati
+
+
 with open(os.path.join(USCITA, "prove.json"), "w", encoding="utf-8") as f:
     json.dump(esiti, f, indent=2, ensure_ascii=False, default=str)
 errori = [e for e in esiti if e["esito"] != "OK"]

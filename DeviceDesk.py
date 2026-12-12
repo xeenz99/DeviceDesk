@@ -2408,6 +2408,8 @@ def giro_di_prova(app, cartella):
                 import tempfile
                 d = tempfile.mkdtemp(prefix="serie_prova_")
                 for rel in ("Breaking.Bad.S01E01.720p.HDTV.x264.mkv", "Breaking.Bad.S01E02.720p.HDTV.x264.mkv",
+                            "Serie/The Last of Us/S01/Abbandonata S01E07 [720p].mkv", "Strana Serie S01E01.mkv",
+                            "Breaking.Bad.S01E99.mkv",
                             "breaking bad 2x01.mkv", "Dark/Stagione 1/01 - Segreti.mp4", "Dark/Stagione 1/02 - Bugie.mp4",
                             "Mare.Fuori.S03E01.ITA.1080p.mkv", "Inception.2010.1080p.BluRay.mkv", "Video vacanza.mp4"):
                     p = os.path.join(d, *rel.split("/"))
@@ -2419,8 +2421,8 @@ def giro_di_prova(app, cartella):
                 pg.ordina.set(True)
                 fin = FinestraAnteprima(pg, d, True, lambda *_: None)
                 app._finestra_prova = fin
-                fin.geometry(f"900x620+{app.winfo_rootx() + 260}+{app.winfo_rooty() + 120}")
-                attesa = 2500
+                fin.geometry(f"1000x680+{app.winfo_rootx() + 240}+{app.winfo_rooty() + 100}")
+                attesa = 12000
             elif tipo == "libreria_demo":
                 pg = app.pagine["sincronizza"]
                 impostazioni.imposta("cartella_media", pg.pc.get())

@@ -10,7 +10,7 @@ import customtkinter as ctk
 
 from core import catalogo, sincronizza
 from ui import tema
-from ui.tema import ACC, CARD, CARD2, DIM, LINE2, PRIM, TXT, WARN, bottone, card, etichetta, font, sezione
+from ui.tema import ACC, CARD, CARD2, DIM, LINE2, PRIM, TXT, WARN, bottone, campo, card, etichetta, font, sezione
 
 APP = "DeviceDesk"
 RADICE = "/sdcard"
@@ -91,73 +91,141 @@ class FinestraCartelleTel(ctk.CTkToplevel):
 
 
 class FinestraAnteprima(ctk.CTkToplevel):
-    """Come verranno chiamati e ordinati i file sul telefono (serie per stagione, film)."""
+    """Anteprima dei nomi nuovi, divisi per serie. Si rinomina solo ciò che è spuntato:
+    i nomi verificati online sono già spuntati, quelli dubbi no. Le scelte vengono ricordate."""
 
     def __init__(self, master, cartella_pc, titoli, log, online=True):
         super().__init__(master)
-        self.title("Anteprima: serie TV e film")
-        self.geometry("980x720")
+        self.title("Anteprima: serie TV, anime e film")
+        self.geometry("1100x760")
         self.configure(fg_color=tema.BG)
-        self.cartella, self.log = cartella_pc, log
-        locali = sincronizza.elenco_locale(cartella_pc)
-        self.mappa = catalogo.nuovi_nomi_cartella(cartella_pc, list(locali), titoli, online)
-        serie, film, invariati = catalogo.riassunto(self.mappa)
-        verifica = catalogo.controlla_online(list(serie)) if online and serie else {}
-        episodi = sum(sum(s.values()) for s in serie.values())
-        etichetta(self, f"{len(serie)} serie ({episodi} episodi)  ·  {film} film  ·  {invariati} file lasciati come sono",
-                  TXT, 15, True).pack(anchor="w", padx=18, pady=(14, 2))
-        etichetta(self, "Così finiranno sul telefono. ✓ = serie confermata online (TVmaze), ⚠ = nome da controllare. "
-                        "I file del PC non vengono toccati, a meno che tu prema «Riordina anche sul PC».", DIM, 12,
-                  wraplength=900, justify="left").pack(anchor="w", padx=18)
-        corpo = ctk.CTkFrame(self, fg_color="transparent")
-        corpo.pack(fill="both", expand=True, padx=18, pady=10)
-        corpo.grid_columnconfigure(1, weight=1)
-        corpo.grid_rowconfigure(0, weight=1)
-
-        sx = ctk.CTkScrollableFrame(corpo, fg_color=CARD, corner_radius=12, width=260, scrollbar_button_color=LINE2)
-        sx.grid(row=0, column=0, sticky="nsw", padx=(0, 10))
-        sezione(sx, "Serie TV").pack(anchor="w", padx=8, pady=(8, 2))
-        if not serie:
-            etichetta(sx, "Nessuna serie riconosciuta.", DIM, 12).pack(anchor="w", padx=8)
-        for nome, stagioni in serie.items():
-            esito = verifica.get(nome)
-            segno = "  ✓" if esito else "  ⚠ non trovata online" if esito == "" else ""
-            etichetta(sx, nome + segno, WARN if esito == "" else TXT, 13, True, anchor="w", wraplength=230,
-                      justify="left").pack(anchor="w", padx=8, pady=(6, 0))
-            for st, n in stagioni.items():
-                etichetta(sx, f"   {st}  ·  {n} episodi" if n != 1 else f"   {st}  ·  1 episodio", DIM, 12).pack(anchor="w", padx=8)
-        if film:
-            sezione(sx, f"Film: {film}").pack(anchor="w", padx=8, pady=(12, 2))
-
-        dx = ctk.CTkTextbox(corpo, fg_color=CARD, corner_radius=12, font=("Consolas", 12), text_color=TXT, wrap="none")
-        dx.grid(row=0, column=1, sticky="nsew")
-        righe = []
-        for vecchio, nuovo in sorted(self.mappa.items(), key=lambda kv: kv[1].lower()):
-            if vecchio != nuovo:
-                righe.append(f"{nuovo}\n      ← {vecchio}")
-        dx.insert("1.0", "\n".join(righe) or "Nessun file da rinominare: non ho riconosciuto serie o film.")
-        dx.configure(state="disabled")
-
+        self.cartella, self.titoli, self.log = cartella_pc, titoli, log
+        self.voci, self.spunte, self.nomi_serie = [], {}, {}
+        self.l_ries = etichetta(self, "Controllo i nomi online…", TXT, 15, True)
+        self.l_ries.pack(anchor="w", padx=18, pady=(14, 2))
+        etichetta(self, "Si rinominano SOLO i file spuntati. Sono già spuntati quelli verificati online (serie, stagione "
+                        "ed episodio esistono davvero). Quelli «da controllare» li spunti tu se sono giusti. Il nome di "
+                        "una serie si corregge scrivendolo nel suo riquadro. Le scelte vengono ricordate.", DIM, 12,
+                  wraplength=1040, justify="left").pack(anchor="w", padx=18)
+        self.lista = ctk.CTkScrollableFrame(self, fg_color=CARD, corner_radius=12, scrollbar_button_color=LINE2)
+        self.lista.pack(fill="both", expand=True, padx=18, pady=10)
+        self.lista.grid_columnconfigure(0, weight=1)
         sotto = ctk.CTkFrame(self, fg_color="transparent")
         sotto.pack(fill="x", padx=18, pady=(0, 14))
-        etichetta(sotto, "I file non riconosciuti (video personali, documenti) restano con il loro nome.", DIM, 12
-                  ).pack(side="left")
-        bottone(sotto, "Chiudi", self.destroy, width=100).pack(side="right")
-        self.b_pc = bottone(sotto, "Riordina anche sul PC", self.riordina_pc, primario=False, width=190)
+        bottone(sotto, "Chiudi", self.destroy, primario=False, width=100).pack(side="right")
+        self.b_salva = bottone(sotto, "Salva le scelte", self.salva, width=150, state="disabled")
+        self.b_salva.pack(side="right", padx=6)
+        self.b_pc = bottone(sotto, "Salva e riordina anche sul PC", self.riordina_pc, primario=False, width=230,
+                            state="disabled")
         self.b_pc.pack(side="right", padx=6)
         if os.path.exists(os.path.join(cartella_pc, ".devicedesk_rinomina.json")):
             bottone(sotto, "Annulla il riordino del PC", self.annulla_pc, stile="fantasma", width=200
-                    ).pack(side="right", padx=6)
+                    ).pack(side="left")
         self.after(200, self.lift)
+        threading.Thread(target=self._calcola, daemon=True).start()
+
+    def _calcola(self):
+        from core import media
+        try:
+            voci = media.verifica_nomi(self.cartella, titoli=self.titoli)
+        except Exception as exc:
+            logging.exception("verifica nomi")
+            return self.after(0, lambda m=str(exc): self.l_ries.configure(text=f"Controllo non riuscito: {m}"))
+        self.after(0, lambda: self._mostra(voci))
+
+    def _mostra(self, voci):
+        from core import media
+        if not self.winfo_exists():
+            return
+        self.voci = voci
+        svuota(self.lista)
+        sicuri = sum(1 for v in voci if v["stato"] == media.SICURO)
+        dubbi = sum(1 for v in voci if v["stato"] == media.CONTROLLARE)
+        esclusi = sum(1 for v in voci if v["stato"] == media.ESCLUSO)
+        self.l_ries.configure(text=f"{sicuri} verificati  ·  {dubbi} da controllare  ·  {esclusi} lasciati come sono")
+        gruppi = {}
+        for v in voci:
+            gruppi.setdefault(v.get("serie") or "Film", []).append(v)
+        ordine = sorted(gruppi, key=lambda g: (g == "Film", not any(x["stato"] == media.CONTROLLARE for x in gruppi[g]),
+                                               g.lower()))
+        r = 0
+        for g in ordine:
+            elenco = gruppi[g]
+            dubbio = any(x["stato"] == media.CONTROLLARE for x in elenco)
+            testa = ctk.CTkFrame(self.lista, fg_color=CARD2, corner_radius=10)
+            testa.grid(row=r, column=0, sticky="ew", padx=6, pady=(10, 2))
+            r += 1
+            if g == "Film":
+                etichetta(testa, "FILM", TXT, 13, True).pack(side="left", padx=12, pady=8)
+            else:
+                etichetta(testa, "Serie", DIM, 12).pack(side="left", padx=(12, 6), pady=8)
+                var = ctk.StringVar(value=g)
+                campo(testa, textvariable=var, width=320, height=30).pack(side="left")
+                self.nomi_serie[g] = var
+                etichetta(testa, "⚠ da controllare" if dubbio else "✓ verificata online", WARN if dubbio else ACC, 12,
+                          True).pack(side="left", padx=10)
+            for v in sorted(elenco, key=lambda x: x["nuovo"].lower()):
+                riga = ctk.CTkFrame(self.lista, fg_color="transparent")
+                riga.grid(row=r, column=0, sticky="ew", padx=14)
+                r += 1
+                sp = ctk.BooleanVar(value=v["stato"] == media.SICURO)
+                self.spunte[v["rel"]] = sp
+                ctk.CTkCheckBox(riga, text="", variable=sp, width=24, checkbox_width=18, checkbox_height=18,
+                                fg_color=PRIM, border_color=LINE2).pack(side="left")
+                testo = ctk.CTkFrame(riga, fg_color="transparent")
+                testo.pack(side="left", fill="x", expand=True, pady=2)
+                etichetta(testo, v["nuovo"].split("/")[-1], TXT, 12, True, anchor="w").pack(anchor="w")
+                dettaglio = f"era: {v['originale']}" + (f"   ·   {v['motivo']}" if v["motivo"] else "")
+                etichetta(testo, dettaglio, WARN if v["stato"] == media.CONTROLLARE else DIM, 11, anchor="w",
+                          wraplength=980, justify="left").pack(anchor="w")
+        if not voci:
+            etichetta(self.lista, "Nessuna serie o film riconosciuto in questa cartella.", DIM, 12).grid(row=0, column=0,
+                                                                                                         pady=20)
+        self.b_salva.configure(state="normal")
+        self.b_pc.configure(state="normal")
+
+    def _salva_scelte(self):
+        from core import media
+        c = catalogo.correzioni()
+        for v in self.voci:
+            spuntato = self.spunte[v["rel"]].get()
+            o = v["originale"]
+            c["escludi"].discard(o)
+            c["conferma"].discard(o)
+            if not spuntato:
+                c["escludi"].add(o)          # non toccarlo
+            elif v["stato"] != media.SICURO or v["motivo"] == "confermato da te":
+                c["conferma"].add(o)         # deciso da te: va bene così
+        for vecchio, var in self.nomi_serie.items():
+            nuovo = var.get().strip()
+            if nuovo and nuovo != vecchio:
+                c["serie"][catalogo.chiave(vecchio)] = nuovo
+                # i file di questa serie: confermati con il nome corretto da te
+                for v in self.voci:
+                    if v.get("serie") == vecchio and self.spunte[v["rel"]].get():
+                        c["conferma"].add(v["originale"])
+                    sorgente = catalogo.analizza(v["originale"])
+                    if v.get("serie") == vecchio and sorgente.get("serie"):
+                        c["serie"][catalogo.chiave(sorgente["serie"])] = nuovo
+        catalogo.salva_correzioni(c)
+
+    def salva(self):
+        self._salva_scelte()
+        self.l_ries.configure(text="Scelte salvate. Ricontrollo…")
+        threading.Thread(target=self._calcola, daemon=True).start()
 
     def riordina_pc(self):
-        n = sum(1 for a, b in self.mappa.items() if a != b)
-        if not n or not messagebox.askyesno(APP, f"Rinomino e sposto {n} file dentro:\n{self.cartella}\n\n"
-                                                 "Potrai annullare con «Annulla il riordino del PC».\nProcedo?",
-                                            parent=self):
+        from core import media
+        self._salva_scelte()
+        mappa = media.mappa_sicura(self.cartella, list(sincronizza.elenco_locale(self.cartella)), self.titoli)
+        n = sum(1 for a, b in mappa.items() if a != b)
+        if not n:
+            return messagebox.showinfo(APP, "Niente da rinominare con le scelte attuali.", parent=self)
+        if not messagebox.askyesno(APP, f"Rinomino e sposto {n} file (solo quelli spuntati) dentro:\n{self.cartella}\n\n"
+                                        "Potrai annullare con «Annulla il riordino del PC».\nProcedo?", parent=self):
             return
         try:
-            catalogo.riordina_pc(self.cartella, self.mappa, self.log)
+            catalogo.riordina_pc(self.cartella, mappa, self.log)
         except OSError as exc:
             return messagebox.showerror(APP, f"Riordino non completato: {exc}", parent=self)
         self.destroy()

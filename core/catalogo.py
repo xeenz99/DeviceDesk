@@ -208,11 +208,39 @@ def _episodio(info, cartelle, prima, dopo, stagione, ep, fine):
 
 
 # --------------------------------------------------------------------------- nomi nuovi
+def _file_correzioni():
+    from core import android
+    return os.path.join(android.cartella_dati(), "correzioni_nomi.json")
+
+
+def correzioni():
+    """Le scelte fatte a mano nell'anteprima: nomi di serie corretti, file da non toccare, file confermati."""
+    import json
+    try:
+        with open(_file_correzioni(), encoding="utf-8") as f:
+            c = json.load(f)
+    except (OSError, ValueError):
+        c = {}
+    return {"serie": c.get("serie", {}), "escludi": set(c.get("escludi", [])), "conferma": set(c.get("conferma", []))}
+
+
+def salva_correzioni(c):
+    import json
+    with open(_file_correzioni(), "w", encoding="utf-8") as f:
+        json.dump({"serie": c["serie"], "escludi": sorted(c["escludi"]), "conferma": sorted(c["conferma"])}, f,
+                  ensure_ascii=False, indent=1)
+
+
 def nuovi_nomi(percorsi, titoli=True, online=False):
     """{rel_vecchio: rel_nuovo} per tutti i percorsi (quelli non riconosciuti restano uguali).
 
     Le serie scritte in modi diversi finiscono nella stessa cartella, con il nome scritto meglio."""
     analisi = {rel: analizza(rel) for rel in percorsi}
+    nomi_fissati = correzioni()["serie"]
+    for a in analisi.values():   # nome della serie corretto a mano: vale sempre
+        if a["tipo"] == "episodio" and chiave(a["serie"]) in nomi_fissati:
+            a["serie"] = nomi_fissati[chiave(a["serie"])]
+            a["fissato"] = True
     varianti = collections.defaultdict(collections.Counter)
     for a in analisi.values():
         if a["tipo"] == "episodio":
@@ -220,7 +248,8 @@ def nuovi_nomi(percorsi, titoli=True, online=False):
 
     ufficiali = {}
     if online and varianti:
-        verifica = controlla_online([max(c, key=c.get) for c in varianti.values()])
+        fissate = {chiave(a["serie"]) for a in analisi.values() if a.get("fissato")}
+        verifica = controlla_online([max(c, key=c.get) for k, c in varianti.items() if k not in fissate])
         ufficiali = {chiave(n): u for n, u in verifica.items() if u}
 
     def bel_nome(nome):
@@ -271,6 +300,8 @@ REGISTRO = ".devicedesk_rinomina.json"
 def originali(cartella):
     """{nome_attuale: nome_originale} per i file che DeviceDesk ha già spostato nella cartella del PC."""
     import json
+    if not cartella:
+        return {}
     try:
         with open(os.path.join(cartella, REGISTRO), encoding="utf-8") as f:
             fatti = json.load(f)
@@ -357,8 +388,10 @@ def riassunto(mappa):
 
 
 def applica_a_locali(locali, titoli=True, cartella=None, online=False):
-    """Trasforma l'elenco dei file del PC ({rel: (dim, percorso)}) con i nomi nuovi, per la sincronizzazione."""
-    mappa = nuovi_nomi_cartella(cartella, list(locali), titoli, online)
+    """Trasforma l'elenco dei file del PC ({rel: (dim, percorso)}) con i nomi nuovi, per la sincronizzazione.
+    Usa solo i nomi verificati («sicuri» o confermati): i file dubbi mantengono il loro nome."""
+    from core import media
+    mappa = media.mappa_sicura(cartella, list(locali), titoli)
     return {mappa[rel]: v for rel, v in locali.items()}
 
 

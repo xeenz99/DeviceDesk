@@ -282,3 +282,80 @@ def nuove_da_avvisare(analisi):
         except OSError:
             pass
     return nuove
+
+
+# --------------------------------------------------------------------------- nomi verificati (rinomina prudente)
+SICURO, CONTROLLARE, ESCLUSO = "sicuro", "da controllare", "escluso"
+
+
+def _episodi_online(scheda):
+    out = {}
+    for e in ((scheda or {}).get("_embedded") or {}).get("episodes") or []:
+        if e.get("number") is not None:
+            out.setdefault(e["season"], set()).add(e["number"])
+    return out
+
+
+def verifica_nomi(cartella, percorsi=None, titoli=True, forza=False):
+    """Per ogni file riconosciuto: nome nuovo e quanto è sicuro.
+
+    «sicuro» solo se la serie esiste online e quella stagione e quell'episodio esistono davvero
+    (oppure se l'hai confermato tu). Tutto il resto è «da controllare» e non viene rinominato da solo."""
+    if percorsi is None:
+        percorsi = list(elenco_locale(cartella))
+    orig = catalogo.originali(cartella)
+    corr = catalogo.correzioni()
+    mappa = catalogo.nuovi_nomi_cartella(cartella, percorsi, titoli, online=True)
+    cache = _carica_cache()
+    schede = {}
+    voci = []
+    for rel in sorted(percorsi):
+        sorgente = orig.get(rel, rel)
+        nuovo = mappa[rel]
+        a = catalogo.analizza(sorgente)
+        if a["tipo"] not in ("episodio", "film"):
+            continue
+        voce = {"rel": rel, "originale": sorgente, "nuovo": nuovo, "tipo": a["tipo"], "sottotitolo": a["sottotitolo"],
+                "stato": SICURO, "motivo": ""}
+        m = RE_EPISODIO_NUOVO.match(nuovo)
+        if a["tipo"] == "episodio" and m:
+            serie, st = m.group(2), int(m.group(4))
+            primo, ultimo = int(m.group(5)), int(m.group(6) or m.group(5))
+            voce.update(serie=serie, stagione=st, episodio=primo)
+            if serie not in schede:
+                schede[serie] = scheda_serie(serie, cache, forza)
+            sc = schede[serie]
+            ep_online = _episodi_online(sc)
+            if sc is None:
+                voce.update(stato=CONTROLLARE, motivo="serie non trovata online: controlla il nome")
+            elif catalogo.chiave(sc.get("name", "")) != catalogo.chiave(serie) and \
+                    not catalogo.chiave(sc.get("name", "")).startswith(catalogo.chiave(serie)):
+                voce.update(stato=CONTROLLARE, motivo=f"online il nome più vicino è «{sc.get('name')}»")
+            elif st not in ep_online:
+                voce.update(stato=CONTROLLARE, motivo=f"online la serie non ha la stagione {st}")
+            elif any(n not in ep_online[st] for n in range(primo, ultimo + 1)):
+                voce.update(stato=CONTROLLARE, motivo=f"la stagione {st} online ha {len(ep_online[st])} episodi: "
+                                                      f"E{ultimo:02d} non esiste")
+        elif a["tipo"] == "film":
+            voce.update(serie="Film")
+        if sorgente in corr["conferma"] and voce["stato"] == CONTROLLARE:
+            voce.update(stato=SICURO, motivo="confermato da te")
+        if sorgente in corr["escludi"]:
+            voce.update(stato=ESCLUSO, motivo="lasciato com'è per tua scelta")
+        voci.append(voce)
+    _salva_cache(cache)
+    # i sottotitoli seguono il loro video
+    per_base = {os.path.splitext(v["nuovo"])[0].lower(): v["stato"] for v in voci if not v["sottotitolo"]}
+    for v in voci:
+        if v["sottotitolo"]:
+            base = os.path.splitext(v["nuovo"])[0].lower()
+            base = re.sub(r"\.(ita|it|italian|eng|en|english|forced|spa|es|fre|fr|ger|de|sdh)$", "", base)
+            if base in per_base and v["stato"] != ESCLUSO:
+                v["stato"] = per_base[base]
+    return voci
+
+
+def mappa_sicura(cartella, percorsi, titoli=True):
+    """{rel: nuovo} applicando SOLO i nomi sicuri o confermati; gli altri file restano come sono."""
+    voci = {v["rel"]: v for v in verifica_nomi(cartella, percorsi, titoli)}
+    return {rel: (voci[rel]["nuovo"] if rel in voci and voci[rel]["stato"] == SICURO else rel) for rel in percorsi}

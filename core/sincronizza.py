@@ -147,7 +147,8 @@ def sincronizza(seriale, cartella_pc, cartella_tel, specchio=False, log=print, a
     cartella_tel = cartella_tel.rstrip("/")
     log("Confronto le cartelle…")
     if ordina and ordina_pc:
-        mappa = catalogo.nuovi_nomi_cartella(cartella_pc, list(elenco_locale(cartella_pc)), titoli, online)
+        from core import media
+        mappa = media.mappa_sicura(cartella_pc, list(elenco_locale(cartella_pc)), titoli)
         if any(a != b for a, b in mappa.items()):
             log("Sistemo i nomi anche nella cartella del PC…")
             catalogo.riordina_pc(cartella_pc, mappa, log)
