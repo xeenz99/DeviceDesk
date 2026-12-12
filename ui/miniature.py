@@ -63,7 +63,12 @@ class Miniature:
                     return
 
             def fatto():
-                ci = ctk.CTkImage(light_image=im, dark_image=im, size=im.size if not adatta else (lato, lato))
+                if adatta:
+                    size = (lato, lato)
+                else:  # foto intera, senza ritagli, dentro un quadrato di lato «lato»
+                    k = lato / max(im.size)
+                    size = (max(1, round(im.width * k)), max(1, round(im.height * k)))
+                ci = ctk.CTkImage(light_image=im, dark_image=im, size=size)
                 if len(self.cache) > self.massimo:
                     self.cache.clear()
                 self.cache[chiave] = ci

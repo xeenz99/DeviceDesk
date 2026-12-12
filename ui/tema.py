@@ -321,3 +321,50 @@ class Grafico(ctk.CTkCanvas):
                 area = [pts[0], h - giu] + pts + [pts[-2], h - giu]
                 self.create_polygon(*area, fill=colore(tinta(c, .14)), outline="")
                 self.create_line(*pts, fill=colore(c), width=2, smooth=True)
+
+
+def suggerimento(widget, testo_fn, ritardo=450):
+    """Piccolo riquadro con il nome, quando il mouse si ferma su un widget.
+
+    testo_fn() restituisce il testo da mostrare, oppure None per non mostrare niente
+    (es. nella barra laterale completa, dove il nome è già scritto)."""
+    stato = {"timer": None, "fin": None}
+
+    def nascondi(_e=None):
+        if stato["timer"]:
+            widget.after_cancel(stato["timer"])
+            stato["timer"] = None
+        if stato["fin"] is not None:
+            try:
+                stato["fin"].destroy()
+            except Exception:
+                pass
+            stato["fin"] = None
+
+    def mostra():
+        stato["timer"] = None
+        testo = testo_fn()
+        if not testo or not widget.winfo_exists():
+            return
+        import tkinter
+        fin = tkinter.Toplevel(widget)
+        fin.wm_overrideredirect(True)
+        try:
+            fin.attributes("-topmost", True)
+        except Exception:
+            pass
+        tkinter.Label(fin, text=testo, bg=colore(CARD), fg=colore(TXT), font=(FAMIGLIA, 10), padx=8, pady=4,
+                      highlightthickness=1, highlightbackground=colore(LINE2)).pack()
+        fin.wm_geometry(f"+{widget.winfo_rootx() + widget.winfo_width() + 6}"
+                        f"+{widget.winfo_rooty() + widget.winfo_height() // 2 - 12}")
+        stato["fin"] = fin
+
+    def entra(_e=None):
+        nascondi()
+        stato["timer"] = widget.after(ritardo, mostra)
+
+    for evento, fn in (("<Enter>", entra), ("<Leave>", nascondi), ("<Button-1>", nascondi)):
+        try:
+            widget.bind(evento, fn, add="+")
+        except Exception:
+            pass
