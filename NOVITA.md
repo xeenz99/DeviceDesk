@@ -1,17 +1,12 @@
-**Riparazioni (nuovo)**
-- Schede riparazione: colleghi il telefono e modello, seriale, sistema e batteria si compilano da soli (anche l'IMEI dove il telefono lo permette). Cliente, difetto, codice di sblocco, accessori, preventivo e foto dei danni (anche dalla webcam).
-- Test guidati all'arrivo e alla consegna: touch e tasti letti in tempo reale, colori a tutto schermo, tono di prova, vibrazione, sensori, fotocamere, Wi-Fi, Bluetooth, NFC, ricarica.
-- Report PDF per il cliente con i test prima e dopo. Intestazione del laboratorio personalizzabile.
-- Guide iFixit del modello, backup dei dati del cliente prima della riparazione e ripristino dopo.
-- Controllo usato: blocchi account (Google, Samsung, Trova il mio iPhone), sistema originale, batteria, report per l'annuncio e certificato di cancellazione dati.
-- Telefoni › Diagnosi avanzata: corrente di ricarica in tempo reale e log dei riavvii dell'iPhone con il probabile componente guasto.
-- Questo PC › Stress test: processore, scheda video e RAM con temperature e report.
+**Serie TV nella sincronizzazione**
+- Il nome della serie si prende dalle cartelle (es. «The Last of Us/S01/Abbandonata S01E07»): il testo nel file diventa il titolo dell'episodio.
+- Controllo online dei nomi delle serie (TVmaze): nell'anteprima ✓ = serie confermata, ⚠ = nome da controllare.
+- I file già riordinati in modo sbagliato si correggono da soli, sul PC e sul telefono (rinominati, non ricopiati).
+- «Annulla il riordino del PC» salta i file aperti in un altro programma e completa gli altri.
 
-**Sincronizza**
-- «Sfoglia…» per scegliere la cartella precisa sul telefono.
-- Serie TV e film riconosciuti, rinominati e ordinati per serie e stagione, con anteprima. Anche nella cartella del PC, se vuoi (annullabile).
-
-**Riordina foto**
-- Più comodo a schermo intero: impostazioni in una riga, categorie a sinistra, pulsanti sempre visibili.
-- Scelta veloce da tastiera (frecce, Canc, Invio, Spazio) e Shift+clic per più foto insieme.
-- Barra laterale riducibile alle sole icone.
+**Correzioni**
+- Telefoni: «via cavo» / «via Wi-Fi» indicati chiaramente; DeviceDesk usa il cavo.
+- Dopo un aggiornamento DeviceDesk si riapre come utente normale (prima si riapriva come amministratore).
+- Samsung: nome commerciale del modello (es. «Galaxy S24 Ultra»).
+- Diagnosi avanzata: raccoglie i dati della batteria per migliorare la lettura sui modelli più recenti.
+- Ricerca nelle schede di riparazione con suggerimento visibile.
