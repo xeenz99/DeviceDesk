@@ -1115,7 +1115,16 @@ class VistaAvanzata(ctk.CTkFrame):
             l.configure(text=testo + ("\n" + "\n".join("• " + n for n in note) if note else ""),
                         text_color=TXT)
         mod = android if d["tipo"] == "android" else ios
-        in_thread(self, lambda: mod.diagnostica(d["seriale"], log=lambda *_: None), fatto,
+
+        def lavoro():
+            dati = mod.diagnostica(d["seriale"], log=lambda *_: None)
+            if d["tipo"] == "android":
+                try:
+                    test_tel.salva_dati_batteria(d["seriale"])   # per migliorare la lettura sui modelli nuovi
+                except Exception:
+                    logging.exception("dati batteria")
+            return dati
+        in_thread(self, lavoro, fatto,
                   lambda m: l.configure(text=f"Non leggibile: {m}"))
 
     # ---------------------------------------------------------------- Android: corrente di ricarica

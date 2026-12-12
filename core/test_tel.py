@@ -449,3 +449,23 @@ def corrente_ios(seriale):
             "volt": volt / 1000 if isinstance(volt, (int, float)) and volt else None,
             "fonti": ["caricatore"] if collegato else [], "stato": "in carica" if reg.get("IsCharging") else "",
             "corrente_max_ma": None, "watt": watt}
+
+
+def salva_dati_batteria(seriale):
+    """Salva in un file i dati grezzi della batteria (per capire dove ogni modello mette corrente e capacità)."""
+    comandi = ["getprop ro.product.model", "getprop ro.build.version.release", "dumpsys battery",
+               "ls /sys/class/power_supply/", "ls /sys/class/power_supply/battery/",
+               "for f in /sys/class/power_supply/battery/*; do echo \"$f=$(cat $f 2>&1 | head -c 120)\"; done",
+               "dumpsys batteryproperties", "dumpsys android.hardware.health.IHealth/default",
+               "dumpsys batterystats --checkin | grep -i -m 20 'bt,\\|cha'"]
+    righe = []
+    for c in comandi:
+        try:
+            out = android.shell(c, seriale, timeout=30)
+        except Exception as exc:
+            out = f"ERRORE: {exc}"
+        righe.append(f"===== {c}\n{out[:20000]}")
+    p = os.path.join(android.cartella_dati(), "dati_batteria.txt")
+    with open(p, "w", encoding="utf-8") as f:
+        f.write("\n".join(righe))
+    return p

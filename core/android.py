@@ -190,6 +190,30 @@ def parse_temperature(testo):
     return temps
 
 
+# nomi commerciali dei Samsung più comuni (il telefono dice solo il codice, es. SM-S928B)
+SAMSUNG = {
+    "SM-S928": "Galaxy S24 Ultra", "SM-S926": "Galaxy S24+", "SM-S921": "Galaxy S24", "SM-S721": "Galaxy S24 FE",
+    "SM-S938": "Galaxy S25 Ultra", "SM-S936": "Galaxy S25+", "SM-S931": "Galaxy S25", "SM-S937": "Galaxy S25 Edge",
+    "SM-S918": "Galaxy S23 Ultra", "SM-S916": "Galaxy S23+", "SM-S911": "Galaxy S23", "SM-S711": "Galaxy S23 FE",
+    "SM-S908": "Galaxy S22 Ultra", "SM-S906": "Galaxy S22+", "SM-S901": "Galaxy S22", "SM-G998": "Galaxy S21 Ultra",
+    "SM-G996": "Galaxy S21+", "SM-G991": "Galaxy S21", "SM-G990": "Galaxy S21 FE", "SM-G988": "Galaxy S20 Ultra",
+    "SM-G986": "Galaxy S20+", "SM-G981": "Galaxy S20", "SM-G780": "Galaxy S20 FE", "SM-G781": "Galaxy S20 FE",
+    "SM-F946": "Galaxy Z Fold5", "SM-F956": "Galaxy Z Fold6", "SM-F966": "Galaxy Z Fold7", "SM-F731": "Galaxy Z Flip5",
+    "SM-F741": "Galaxy Z Flip6", "SM-F766": "Galaxy Z Flip7", "SM-F936": "Galaxy Z Fold4", "SM-F721": "Galaxy Z Flip4",
+    "SM-A566": "Galaxy A56", "SM-A556": "Galaxy A55", "SM-A546": "Galaxy A54", "SM-A536": "Galaxy A53",
+    "SM-A356": "Galaxy A35", "SM-A366": "Galaxy A36", "SM-A346": "Galaxy A34", "SM-A256": "Galaxy A25",
+    "SM-A266": "Galaxy A26", "SM-A156": "Galaxy A15 5G", "SM-A155": "Galaxy A15", "SM-A166": "Galaxy A16 5G",
+    "SM-A165": "Galaxy A16", "SM-A145": "Galaxy A14", "SM-A146": "Galaxy A14 5G", "SM-A057": "Galaxy A05s",
+    "SM-A525": "Galaxy A52", "SM-A526": "Galaxy A52 5G", "SM-A528": "Galaxy A52s", "SM-A515": "Galaxy A51",
+    "SM-N986": "Galaxy Note20 Ultra", "SM-N981": "Galaxy Note20", "SM-N975": "Galaxy Note10+", "SM-N970": "Galaxy Note10",
+}
+
+
+def nome_samsung(codice):
+    c = codice.upper()
+    return SAMSUNG.get(c[:7], "")
+
+
 # =========================================================================== diagnostica completa
 def diagnostica(seriale, log=print):
     log("Leggo le informazioni del telefono…")
@@ -198,6 +222,8 @@ def diagnostica(seriale, log=print):
         m = re.match(r"\[(.+?)\]: \[(.*)\]", riga)
         if m:
             prop[m.group(1)] = m.group(2)
+    if not prop.get("ro.product.marketname") and prop.get("ro.product.model", "").upper().startswith("SM-"):
+        prop["ro.product.marketname"] = nome_samsung(prop["ro.product.model"])
     d = {
         "piattaforma": "Android",
         "marca": prop.get("ro.product.manufacturer", "").capitalize(),
