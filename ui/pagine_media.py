@@ -583,6 +583,17 @@ class PaginaStreaming(ctk.CTkFrame):
                 bottone_c(az, testo_b, cmd, primario=primario, width=200).pack(pady=2)
         return f
 
+    def rete_privata(self):
+        from core import streaming
+        self.app.stato("Segno la rete di casa come privata… conferma la richiesta di Windows")
+
+        def lavora():
+            esito = streaming.esegui_come_amministratore(streaming.script_rete_privata(), timeout=120)
+            self.after(0, lambda: (self.app.stato("Rete di casa: privata" if "privata=" in (esito or "")
+                                                  else "Non sono riuscito a cambiare il tipo di rete"),
+                                   self.controlla()))
+        threading.Thread(target=lavora, daemon=True).start()
+
     def controlla(self):
         svuota(self.area)
         vuoto(self.area, "📺", "Controllo PC, Jellyfin e scheda di rete…", "").grid(row=0, column=0, pady=60)
@@ -591,7 +602,7 @@ class PaginaStreaming(ctk.CTkFrame):
         def lavora():
             stato = {"installato": bool(streaming.percorso_jellyfin()), "info": streaming.in_esecuzione(),
                      "scheda": streaming.scheda_di_rete(), "riposo": streaming.stati_riposo(),
-                     "ip": streaming.ip_locale()}
+                     "ip": streaming.ip_locale(), "profilo": streaming.profilo_rete()}
             self.after(0, lambda: self._mostra(stato))
         threading.Thread(target=lavora, daemon=True).start()
 
@@ -618,9 +629,15 @@ class PaginaStreaming(ctk.CTkFrame):
             self._passo(0, 1, "Jellyfin sul PC", "da fare", WARN, testo,
                         [("Installa e configura", self.prepara, True)])
         # 2. TV
-        self._passo(1, 2, "App sulla TV Samsung", "sulla TV", CINEMA,
-                    "Sulla TV: Home › App › cerca «Jellyfin» › Installa. Aprila: il server «PC di casa» compare da solo "
+        testo_tv = ("Sulla TV: Home › App › cerca «Jellyfin» › Installa. Aprila: il server «PC di casa» compare da solo "
                     f"(se no scrivi {indirizzo}). Entra con l'utente e la password del passo 1.")
+        if st.get("profilo") == "Public":
+            self._passo(1, 2, "App sulla TV Samsung", "rete pubblica", BAD,
+                        "Windows considera «pubblica» la rete di casa e blocca la TV (errore di connessione). "
+                        "Va segnata come rete privata: Windows chiederà una conferma come amministratore.\n" + testo_tv,
+                        [("Rendi privata la rete", self.rete_privata, True)])
+        else:
+            self._passo(1, 2, "App sulla TV Samsung", "sulla TV", CINEMA, testo_tv)
         # 3. risveglio
         sc = st["scheda"]
         if not sc:

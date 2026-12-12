@@ -145,6 +145,10 @@ def script_preparazione(installer=None, scheda=None, cartella_media=None):
         'netsh advfirewall firewall add rule name="Jellyfin ricerca (DeviceDesk)" dir=in action=allow protocol=UDP '
         'localport=7359 profile=private,domain | Out-Null',
         '$out += "firewall=ok"',
+        '# la rete di casa deve essere «privata», se no Windows blocca la TV',
+        "Get-NetConnectionProfile | Where-Object { $_.NetworkCategory -eq 'Public' } | ForEach-Object { "
+        "try { Set-NetConnectionProfile -InterfaceIndex $_.InterfaceIndex -NetworkCategory Private -ErrorAction Stop; "
+        '$out += "rete=privata" } catch {} }',
     ]
     if cartella_media:
         righe += [
@@ -349,6 +353,31 @@ def scheda_di_rete():
         except Exception:
             d["sveglia_attiva"] = None
     return d
+
+
+def profilo_rete():
+    """Tipo della rete a cui è collegato il PC: 'Public', 'Private' o 'DomainAuthenticated' (None se non si sa).
+    Con una rete «pubblica» Windows blocca la TV anche se la porta di Jellyfin è aperta."""
+    try:
+        out = _ps("(Get-NetConnectionProfile | Where-Object { $_.IPv4Connectivity -ne 'Disconnected' } | "
+                  "Select-Object -ExpandProperty NetworkCategory) -join ','")
+    except Exception:
+        return None
+    tipi = [t.strip() for t in out.split(",") if t.strip()]
+    if not tipi:
+        return None
+    return "Public" if "Public" in tipi else tipi[0]
+
+
+def script_rete_privata():
+    """Script da amministratore: segna come «privata» la rete di casa (quella usata per uscire su Internet)."""
+    return "\n".join([
+        "$out = @()",
+        "Get-NetConnectionProfile | Where-Object { $_.NetworkCategory -eq 'Public' } | ForEach-Object { "
+        "try { Set-NetConnectionProfile -InterfaceIndex $_.InterfaceIndex -NetworkCategory Private -ErrorAction Stop; "
+        "$out += \"privata=\" + $_.InterfaceAlias } catch { $out += \"errore=\" + $_.Exception.Message } }",
+        '$out -join "`n" | Out-File -FilePath $ESITO -Encoding utf8',
+    ])
 
 
 def stati_riposo():
