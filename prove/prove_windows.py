@@ -304,7 +304,7 @@ def _():
 def _():
     from core import impostazioni, streaming
     os.environ.setdefault("LOCALAPPDATA", tempfile.mkdtemp())
-    installer = None if streaming.percorso_jellyfin() else streaming.scarica_installer()
+    installer = None if streaming.percorso_jellyfin() else streaming.scarica_installer(print)
     esito = streaming.esegui_come_amministratore(streaming.script_preparazione(installer, None))
     assert streaming.percorso_jellyfin(), f"Jellyfin non installato: {esito}"
     assert streaming.avvia_server(), "Jellyfin non parte"

@@ -81,19 +81,39 @@ def in_esecuzione():
         return None
 
 
+REPO = "https://repo.jellyfin.org/files/server/windows/latest-stable/amd64/"
+
+
 def url_installer():
-    req = urllib.request.Request(RILASCI, headers={"User-Agent": "DeviceDesk", "Accept": "application/vnd.github+json"})
+    """Indirizzo dell'installer ufficiale più recente: dal sito di Jellyfin, oppure dalle release su GitHub."""
+    import re
+    try:
+        req = urllib.request.Request(REPO, headers={"User-Agent": "DeviceDesk"})
+        with urllib.request.urlopen(req, timeout=20) as r:
+            pagina = r.read().decode("utf-8", "replace")
+        trovati = re.findall(r'href="([^"]*jellyfin_[^"/]*windows-x64\.exe)"', pagina)
+        if trovati:
+            nome = sorted(set(trovati))[-1]
+            return urllib.parse.urljoin(REPO, nome), os.path.basename(nome)
+    except Exception:
+        pass
+    req = urllib.request.Request(RILASCI.replace("/latest", "?per_page=10"),
+                                 headers={"User-Agent": "DeviceDesk", "Accept": "application/vnd.github+json"})
     with urllib.request.urlopen(req, timeout=20) as r:
-        dati = json.loads(r.read().decode("utf-8"))
-    for a in dati.get("assets", []):
-        n = a.get("name", "").lower()
-        if n.endswith(".exe") and ("x64" in n or "amd64" in n):
-            return a["browser_download_url"], dati.get("tag_name", "")
-    raise RuntimeError("Installer di Jellyfin non trovato.")
+        rilasci = json.loads(r.read().decode("utf-8"))
+    for ril in rilasci:
+        for a in ril.get("assets", []):
+            n = a.get("name", "").lower()
+            if n.endswith(".exe") and ("x64" in n or "amd64" in n):
+                return a["browser_download_url"], ril.get("tag_name", "")
+    return None, None
 
 
 def scarica_installer(log=print):
+    """Scarica l'installer; se non si trova, None (si userà winget)."""
     url, versione = url_installer()
+    if not url:
+        return None
     log(f"Scarico Jellyfin {versione}…")
     p = os.path.join(tempfile.mkdtemp(prefix="dd_jf_"), os.path.basename(urllib.parse.urlparse(url).path))
     req = urllib.request.Request(url, headers={"User-Agent": "DeviceDesk"})
@@ -112,6 +132,10 @@ def script_preparazione(installer=None, scheda=None):
     if installer:
         righe += [f'$i = Start-Process "{installer}" -ArgumentList "/S" -PassThru -Wait',
                   '$out += "jellyfin=" + $i.ExitCode']
+    elif installer is None and not percorso_jellyfin():   # riserva: winget, l'installatore di Windows
+        righe += ['$w = Start-Process winget -ArgumentList "install","--id","Jellyfin.Server","-e","--silent",'
+                  '"--accept-package-agreements","--accept-source-agreements" -PassThru -Wait -WindowStyle Hidden',
+                  '$out += "winget=" + $w.ExitCode']
     righe += [
         'netsh advfirewall firewall delete rule name="Jellyfin (DeviceDesk)" | Out-Null',
         f'netsh advfirewall firewall add rule name="Jellyfin (DeviceDesk)" dir=in action=allow protocol=TCP '
