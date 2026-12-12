@@ -22,8 +22,8 @@ from ui.impostazioni import PaginaImpostazioni
 from ui.miniature import Miniature
 from ui.pagine_foto import PaginaCerca, PaginaConverti
 from ui.pagine_pc import PaginaRiepilogo, VistaAvvio, VistaDischi, VistaDriver, VistaSpazio, VistaTemperature
-from ui.pagine_media import (PaginaConsigliati, PaginaLibreria, PaginaStreaming, PaginaUscite, avvia_controllo_uscite,
-                              avvia_guardiano_streaming)
+from ui.pagine_media import (PaginaConsigliati, PaginaLibreria, PaginaRaccolta, PaginaStreaming, PaginaUscite,
+                              avvia_controllo_uscite, avvia_guardiano_streaming, avvia_raccolta_automatica)
 from ui.pagine_riparazioni import PaginaRiparazioni, PaginaUsato, VistaAvanzata, VistaStress
 from ui.pagine_telefono import VistaBackup, VistaPulizia
 from ui.sincronizza_ui import FinestraAnteprima, FinestraCartelleTel
@@ -1904,7 +1904,8 @@ NAVIGAZIONE = [
 ]
 # la seconda parte del programma: film e serie TV, separata dagli strumenti
 NAVIGAZIONE_MEDIA = [
-    (None, [("libreria", "📚", "Libreria"), ("uscite", "📅", "Uscite"), ("consigliati", "✨", "Consigliati")]),
+    (None, [("libreria", "📚", "Libreria"), ("uscite", "📅", "Uscite"), ("consigliati", "✨", "Consigliati"),
+            ("raccolta", "📥", "Raccolta")]),
     ("Guarda", [("streaming", "📺", "TV e streaming"), ("sincronizza", "📲", "Al telefono")]),
 ]
 MODI = {m: (PROGRAMMI[m]["etichetta"], PROGRAMMI[m]["icona"], nav)
@@ -1925,7 +1926,7 @@ PAGINE = {"riepilogo": PaginaRiepilogo, "pc": PaginaPC, "gaming": PaginaGaming, 
           "ottimizza": PaginaOttimizza, "foto": PaginaFoto, "sincronizza": PaginaSincronizza, "cerca": PaginaCerca,
           "converti": PaginaConverti, "impostazioni": PaginaImpostazioni, "riparazioni": PaginaRiparazioni,
           "usato": PaginaUsato, "libreria": PaginaLibreria, "uscite": PaginaUscite, "consigliati": PaginaConsigliati,
-          "streaming": PaginaStreaming}
+          "streaming": PaginaStreaming, "raccolta": PaginaRaccolta}
 
 
 class Pagine(dict):
@@ -2068,6 +2069,7 @@ class App(ctk.CTk):
         self.after(60_000, self._controlli_periodici)
         avvia_controllo_uscite(self)
         avvia_guardiano_streaming(self)
+        avvia_raccolta_automatica(self)
 
     # ---------------------------------------------------------------- barra laterale
     def _voce(self, master, chiave, icona, testo, side=None):

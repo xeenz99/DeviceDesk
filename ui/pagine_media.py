@@ -660,6 +660,247 @@ def avvia_controllo_uscite(app, primo=120_000, ogni=6 * 3600 * 1000):
     app.after(primo, controlla)
 
 
+# =========================================================================== raccolta
+class PaginaRaccolta(ctk.CTkFrame):
+    """Prende episodi, film e anime da altre cartelle e li mette catalogati nella cartella dei film."""
+
+    def __init__(self, master, app):
+        super().__init__(master, fg_color="transparent")
+        self.app = app
+        self.lavorando = False
+        self.grid_columnconfigure(0, weight=1)
+        self.grid_rowconfigure(1, weight=1)
+        testa = intestazione(self, "Raccolta", "Episodi, film e anime che arrivano da altre cartelle finiscono da soli "
+                                               "nella tua cartella dei film, già catalogati.")
+        testa.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        self.b_ora = bottone_c(testa.azioni, "📥  Raccogli ora", self.raccogli, width=150)
+        self.b_ora.pack(side="right")
+        self.auto = ctk.BooleanVar(value=impostazioni.carica().get("raccolta_auto", True))
+        ctk.CTkCheckBox(testa.azioni, text="In automatico (ogni 10 min)", variable=self.auto, fg_color=CINEMA,
+                        hover_color=CINEMA_H, border_color=LINE2, text_color=TXT, font=font(12),
+                        command=lambda: impostazioni.imposta("raccolta_auto", self.auto.get())).pack(side="right",
+                                                                                                    padx=14)
+        self.area = ctk.CTkScrollableFrame(self, fg_color="transparent", scrollbar_button_color=LINE2)
+        self.area.grid(row=1, column=0, sticky="nsew")
+        self.area.grid_columnconfigure(0, weight=1)
+        self.l_stato = etichetta(self, "", DIM, 12, anchor="w")
+        self.l_stato.grid(row=2, column=0, sticky="ew", pady=(6, 0))
+        self.mostra()
+
+    # ------------------------------------------------------------------ disegno
+    def mostra(self):
+        from core import raccolta
+        if not self.winfo_exists():
+            return
+        svuota(self.area)
+        dest = cartella_media()
+        r = 0
+        # cartelle sorgente
+        f = card(self.area, corner_radius=14)
+        f.grid(row=r, column=0, sticky="ew", pady=(0, 10))
+        r += 1
+        etichetta(f, "Da dove prendo i file", TXT, 15, True).pack(anchor="w", padx=16, pady=(12, 0))
+        etichetta(f, f"E li porto in {dest or '— scegli prima la cartella dei film (Libreria › Cartella…)'}, dentro "
+                     "Serie TV, Anime e Film. «Sposta» li toglie da qui; «Copia» li lascia anche qui (meglio per i "
+                     "torrent che continui a condividere).", DIM, 12, anchor="w", justify="left",
+                  wraplength=900).pack(anchor="w", padx=16, pady=(2, 8))
+        for c in raccolta.cartelle():
+            riga = ctk.CTkFrame(f, fg_color=CARD2, corner_radius=10)
+            riga.pack(fill="x", padx=12, pady=2)
+            esiste = os.path.isdir(c["percorso"])
+            etichetta(riga, ("📁  " if esiste else "⚠  ") + c["percorso"], TXT if esiste else WARN, 13,
+                      anchor="w").pack(side="left", padx=10, pady=8)
+            ctk.CTkButton(riga, text="✕", width=30, height=26, fg_color="transparent", hover_color=CARD,
+                          text_color=DIM, command=lambda p=c["percorso"]: (raccolta.togli_cartella(p),
+                                                                          self.mostra())).pack(side="right", padx=6)
+            modo = ctk.CTkSegmentedButton(riga, values=["Sposta", "Copia"], height=26, font=font(12, True),
+                                          selected_color=CINEMA, selected_hover_color=CINEMA_H, fg_color=CARD,
+                                          unselected_color=CARD, text_color=TXT,
+                                          command=lambda v, p=c["percorso"]: raccolta.aggiungi_cartella(
+                                              p, "copia" if v == "Copia" else "sposta"))
+            modo.set("Copia" if c.get("modo") == "copia" else "Sposta")
+            modo.pack(side="right", padx=6)
+        az = ctk.CTkFrame(f, fg_color="transparent")
+        az.pack(fill="x", padx=12, pady=(6, 12))
+        bottone_c(az, "+  Aggiungi cartella…", self.aggiungi, primario=False, width=180).pack(side="left")
+        for p in raccolta.suggerite():
+            bottone_c(az, f"+ {p}", lambda p=p: (raccolta.aggiungi_cartella(
+                p, "copia" if "qbittorrent" in p.lower() or "torrent" in p.lower() else "sposta"), self.mostra()),
+                stile="fantasma", width=60).pack(side="left", padx=6)
+
+        # da controllare
+        st = raccolta.stato()
+        dubbi = [v for v in st["da_controllare"].values() if os.path.exists(v["sorgente"])]
+        if dubbi:
+            f = card(self.area, corner_radius=14)
+            f.grid(row=r, column=0, sticky="ew", pady=(0, 10))
+            r += 1
+            t = ctk.CTkFrame(f, fg_color="transparent")
+            t.pack(fill="x", padx=16, pady=(12, 4))
+            etichetta(t, "Da controllare", TXT, 15, True).pack(side="left")
+            pillola(t, str(len(dubbi)), WARN).pack(side="left", padx=8)
+            etichetta(f, "Non sono sicuro di questi: non li sposto finché non me lo dici tu.", DIM, 12,
+                      anchor="w").pack(anchor="w", padx=16, pady=(0, 6))
+            for v in sorted(dubbi, key=lambda x: x["rel"].lower())[:60]:
+                self._riga_dubbio(f, v)
+            ctk.CTkFrame(f, height=8, fg_color="transparent").pack()
+
+        # ultimi arrivi
+        storico = list(reversed(st["storico"]))[:40]
+        f = card(self.area, corner_radius=14)
+        f.grid(row=r, column=0, sticky="ew", pady=(0, 10))
+        etichetta(f, "Ultimi arrivi", TXT, 15, True).pack(anchor="w", padx=16, pady=(12, 6))
+        if not storico:
+            etichetta(f, "Ancora niente. Aggiungi una cartella e premi «Raccogli ora».", DIM, 12).pack(
+                anchor="w", padx=16, pady=(0, 12))
+        for o in storico:
+            riga = ctk.CTkFrame(f, fg_color="transparent")
+            riga.pack(fill="x", padx=12, pady=1)
+            icona = "📋" if o["modo"] == "copia" else "➜"
+            etichetta(riga, f"{icona}  {o['nuovo']}", TXT, 12, anchor="w").pack(side="left", padx=4)
+            etichetta(riga, o["quando"], DIM, 11).pack(side="left", padx=8)
+            bottone_c(riga, "Annulla", lambda o=o: self._annulla(o), stile="fantasma", width=80,
+                      height=24).pack(side="right")
+        ctk.CTkFrame(f, height=8, fg_color="transparent").pack()
+
+    def _riga_dubbio(self, master, v):
+        from core import raccolta
+        riga = ctk.CTkFrame(master, fg_color=CARD2, corner_radius=10)
+        riga.pack(fill="x", padx=12, pady=2)
+        sx = ctk.CTkFrame(riga, fg_color="transparent")
+        sx.pack(side="left", fill="x", expand=True, padx=10, pady=6)
+        etichetta(sx, v["rel"], TXT, 12, True, anchor="w", wraplength=620, justify="left").pack(anchor="w")
+        if v.get("nuovo"):
+            etichetta(sx, f"→ {v['nuovo']}", ACC, 12, anchor="w", wraplength=620, justify="left").pack(anchor="w")
+        etichetta(sx, v.get("motivo", ""), WARN, 11, anchor="w").pack(anchor="w")
+        dx = ctk.CTkFrame(riga, fg_color="transparent")
+        dx.pack(side="right", padx=8)
+        if v.get("nuovo"):
+            bottone_c(dx, "Va bene", lambda: self._lavora(lambda: raccolta.conferma(v), "Sposto…"), width=90,
+                      height=26).pack(side="left", padx=2)
+        if v.get("tipo") == "episodio":
+            bottone_c(dx, "Nome serie…", lambda: self._correggi(v), primario=False, width=110,
+                      height=26).pack(side="left", padx=2)
+        bottone_c(dx, "Lascia stare", lambda: (raccolta.ignora(v), self.mostra()), stile="fantasma", width=100,
+                  height=26).pack(side="left", padx=2)
+
+    # ------------------------------------------------------------------ azioni
+    def aggiungi(self):
+        from core import raccolta
+        c = filedialog.askdirectory(title="Cartella da cui prendere episodi, film e anime")
+        if not c:
+            return
+        dest = cartella_media()
+        if dest and os.path.normcase(os.path.abspath(c)).startswith(os.path.normcase(os.path.abspath(dest))):
+            messagebox.showwarning(APP, "Questa è già (dentro) la cartella dei film: scegline un'altra.")
+            return
+        raccolta.aggiungi_cartella(c, "copia" if "torrent" in c.lower() else "sposta")
+        self.mostra()
+
+    def _correggi(self, v):
+        from core import raccolta
+        d = ctk.CTkInputDialog(text=f"Come si chiama la serie?\n{v['rel']}", title="Nome della serie")
+        nome = (d.get_input() or "").strip()
+        if nome:
+            raccolta.rinomina_serie(v, nome)
+            self.raccogli()
+
+    def _annulla(self, o):
+        from core import raccolta
+        try:
+            raccolta.annulla(o)
+            self.app.stato("Annullato: " + o["nuovo"])
+        except OSError as exc:
+            messagebox.showerror(APP, f"Non riesco a rimetterlo a posto: {exc}")
+        self.mostra()
+        archivio(self.app).carica()
+
+    def _lavora(self, fn, testo):
+        if self.lavorando:
+            return
+        self.lavorando = True
+        self.l_stato.configure(text=testo)
+
+        def lavora():
+            try:
+                fatti = fn() or []
+                self.after(0, lambda: self._finito(fatti, None))
+            except Exception as exc:
+                logging.exception("raccolta")
+                self.after(0, lambda: self._finito([], exc))
+        threading.Thread(target=lavora, daemon=True).start()
+
+    def _finito(self, fatti, errore):
+        self.lavorando = False
+        if errore:
+            self.l_stato.configure(text=f"Errore: {errore}")
+        else:
+            self.l_stato.configure(text=f"Fatto: {len(fatti)} file portati nella cartella dei film." if fatti else
+                                   "Niente di nuovo da portare.")
+        if fatti:
+            dopo_raccolta(self.app, fatti, avvisa=False)
+        self.mostra()
+
+    def raccogli(self):
+        from core import raccolta
+        dest = cartella_media()
+        if not dest or not os.path.isdir(dest):
+            messagebox.showinfo(APP, "Scegli prima la cartella dei film (Libreria › Cartella…).")
+            return
+
+        def log(t):
+            self.after(0, lambda: self.l_stato.configure(text=t) if self.winfo_exists() else None)
+
+        def fn():
+            return raccolta.raccogli(dest, log)[0]
+        self._lavora(fn, "Cerco file nuovi nelle cartelle…")
+
+
+def _riassunto(fatti):
+    nomi = []
+    for v in fatti:
+        if v.get("tipo") == "episodio" and v.get("serie"):
+            nomi.append(f"{v['serie']} S{v['stagione']:02d}E{v['episodio']:02d}")
+        else:
+            nomi.append(os.path.splitext(os.path.basename(v["nuovo"]))[0])
+    return ", ".join(nomi[:3]) + (f" e altri {len(nomi) - 3}" if len(nomi) > 3 else "")
+
+
+def dopo_raccolta(app, fatti, avvisa=True):
+    """Dopo aver portato file nuovi: Jellyfin li vede subito, la libreria si aggiorna, arriva un avviso."""
+    from core import streaming
+    threading.Thread(target=streaming.aggiorna_librerie, daemon=True).start()
+    archivio(app).carica()
+    if avvisa:
+        app.notifica("Nuovi arrivi nella libreria", _riassunto(fatti))
+
+
+def avvia_raccolta_automatica(app, primo=90_000, ogni=10 * 60 * 1000):
+    """Ogni 10 minuti guarda le cartelle e porta i file nuovi (solo quelli sicuri)."""
+    def controlla():
+        from core import raccolta
+        dest = cartella_media()
+        pg = app.pagine.get("raccolta") if hasattr(app.pagine, "get") else None
+        if (impostazioni.carica().get("raccolta_auto", True) and raccolta.cartelle() and dest
+                and os.path.isdir(dest) and not (pg and pg.lavorando)):
+            def lavora():
+                try:
+                    prima = len(raccolta.stato()["da_controllare"])
+                    fatti, dubbi = raccolta.raccogli(dest, logging.info)
+                    if fatti:
+                        app.after(0, lambda: dopo_raccolta(app, fatti))
+                    if len(dubbi) > prima:
+                        app.after(0, lambda: app.notifica("Raccolta: da controllare",
+                                                          f"{len(dubbi) - prima} file nuovi aspettano una conferma"))
+                    if pg and (fatti or len(dubbi) != prima):
+                        app.after(0, pg.mostra)
+                except Exception:
+                    logging.exception("raccolta automatica")
+            threading.Thread(target=lavora, daemon=True).start()
+        app.after(ogni, controlla)
+    app.after(primo, controlla)
+
+
 # =========================================================================== TV e streaming
 class PaginaStreaming(ctk.CTkFrame):
     """Jellyfin sul PC, app sulla TV, risveglio dal riposo e PC sveglio mentre si guarda."""
