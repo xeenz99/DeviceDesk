@@ -6,7 +6,7 @@
 name: Installer DeviceDesk
 on:
   push:
-    branches: ["**"]
+    branches-ignore: ["risultati-prove"]
     tags: ["v*"]
   workflow_dispatch:
 permissions:

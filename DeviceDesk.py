@@ -1879,8 +1879,9 @@ def giro_di_prova(app, cartella):
     errori = open(os.path.join(cartella, "errori.txt"), "w", encoding="utf-8")
 
     def segnala(exc, val, tb):
-        errori.write("".join(traceback.format_exception(exc, val, tb)) + "\n")
-        errori.flush()
+        if not errori.closed:
+            errori.write("".join(traceback.format_exception(exc, val, tb)) + "\n")
+            errori.flush()
     app.report_callback_exception = segnala
     passi = []
     for tema_nome in ("Scuro", "Chiaro"):

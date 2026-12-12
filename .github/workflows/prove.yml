@@ -4,13 +4,15 @@
 name: Prove DeviceDesk
 on:
   push:
-    branches-ignore: ["main"]
+    branches-ignore: ["main", "risultati-prove"]
   workflow_dispatch:
 permissions:
-  contents: read
+  contents: write
 jobs:
   windows:
     runs-on: windows-latest
+    env:
+      PYTHONIOENCODING: utf-8
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -35,6 +37,18 @@ jobs:
           Copy-Item "$env:LOCALAPPDATA\DeviceDesk\devicedesk.log" risultati\ -ErrorAction SilentlyContinue
           Get-Content risultati\stderr.txt -ErrorAction SilentlyContinue
           Get-Content risultati\schermate\errori.txt -ErrorAction SilentlyContinue
+      - name: Pubblica i risultati nel ramo «risultati-prove» (per leggerli senza scaricare artifact)
+        if: always()
+        shell: pwsh
+        run: |
+          $dst = "$env:RUNNER_TEMP\pubblica"
+          New-Item -ItemType Directory -Force $dst | Out-Null
+          Copy-Item -Recurse risultati\* $dst
+          cd $dst
+          git init -q -b risultati-prove
+          git config user.name "github-actions"; git config user.email "actions@github.com"
+          git add -A; git commit -qm "Risultati prove ${{ github.sha }}"
+          git push -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" risultati-prove
       - uses: actions/upload-artifact@v4
         if: always()
         with:

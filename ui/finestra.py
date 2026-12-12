@@ -220,8 +220,11 @@ class BarraTitolo(ctk.CTkFrame):
         self.after(50, self._icona_max)
 
     def _icona_max(self):
-        if self.cornice and "max" in self.pulsanti:
-            self.pulsanti["max"].configure(text=self._icone["rip" if self.cornice.massimizzata() else "max"])
+        try:
+            if self.cornice and self.winfo_exists():
+                self.pulsanti["max"].configure(text=self._icone["rip" if self.cornice.massimizzata() else "max"])
+        except Exception:
+            pass  # finestra in chiusura
 
 
 def integra(app, chiudi, classica=False):
