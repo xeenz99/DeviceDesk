@@ -465,10 +465,11 @@ class PaginaFoto(ctk.CTkFrame):
 
     GRUPPI_PER_PAGINA = 20
     FILE_PER_PAGINA = 40
-    SCHEDE_A = [("Doppioni_esatti", "Doppioni"), ("Foto_simili", "Foto simili"), ("Video_brevi", "Video brevi"),
+    SCHEDE_A = [("Doppioni_esatti", "Doppioni"), ("Foto_simili", "Foto simili"), ("Miniature_cache", "Miniature e cestino"),
+                ("Video_brevi", "Video brevi"),
                 ("LivePhoto_video", "Live Photo"), ("Screenshot", "Screenshot")]
     SCHEDE_B = [("Sfocate", "Sfocate"), ("Mosse", "Mosse"), ("Scure_o_vuote", "Scure o vuote"), ("Bassa_qualita", "Bassa qualità"),
-                ("Ricevute", "Ricevute"), ("Registrazioni_schermo", "Registraz. schermo"),
+                ("Ricevute", "Ricevute o salvate"), ("Registrazioni_schermo", "Registraz. schermo"),
                 ("Video_ricevuti", "Video ricevuti")]
     SCHEDE_C = [("Documenti_scontrini", "Documenti e scontrini"), ("Schermi_fotografati", "Schermi fotografati"),
                 ("Oggetti_promemoria", "Oggetti e promemoria"), ("Scatti_accidentali", "Scatti accidentali"),
@@ -510,7 +511,9 @@ class PaginaFoto(ctk.CTkFrame):
         self.b_ia = bottone(box, "🤖  Soggetti (IA)", self.analizza_ia, primario=False, width=150, state="disabled")
         self.b_ia.grid(row=1, column=3, padx=(0, 16), pady=4)
         opz = ctk.CTkFrame(box, fg_color="transparent")
-        opz.grid(row=2, column=0, columnspan=4, sticky="w", padx=16, pady=(6, 8))
+        opz.grid(row=2, column=0, columnspan=4, sticky="w", padx=16, pady=(6, 0))
+        opz2 = ctk.CTkFrame(box, fg_color="transparent")
+        opz2.grid(row=3, column=0, columnspan=4, sticky="w", padx=16, pady=(6, 8))
         ctk.CTkLabel(opz, text="Video brevi sotto", font=font(12), text_color=DIM).pack(side="left")
         menu(opz, ["2", "3", "4", "5", "8", "10"], ctk.StringVar(value="3"),
              lambda v: setattr(self, "secondi", int(v)), width=64, height=30).pack(side="left", padx=6)
@@ -519,15 +522,15 @@ class PaginaFoto(ctk.CTkFrame):
                       lambda v: setattr(self, "soglia", {"Prudente": 3, "Normale": 5, "Aggressivo": 8}[v]), height=30)
         sens.pack(side="left", padx=6)
         sens.set("Normale")
-        ctk.CTkLabel(opz, text="    Alla fine:", font=font(12), text_color=DIM).pack(side="left")
-        self.modo = schede(opz, ["Sposta", "Copia", "Lascia dove sono"], None, height=30)
+        ctk.CTkLabel(opz2, text="Alla fine i file da tenere:", font=font(12), text_color=DIM).pack(side="left")
+        self.modo = schede(opz2, ["Sposta", "Copia", "Lascia dove sono"], None, height=30)
         self.modo.pack(side="left", padx=6)
         self.modo.set("Sposta")
 
         # ---------------- cosa cercare: bottoni a scelta multipla, sempre a portata di mano
         self.cerca_var, self.chip = {}, {}
         self.cosa = ctk.CTkFrame(box, fg_color=CARD2, corner_radius=12)
-        self.cosa.grid(row=3, column=0, columnspan=4, sticky="ew", padx=16, pady=(4, 14))
+        self.cosa.grid(row=4, column=0, columnspan=4, sticky="ew", padx=16, pady=(4, 14))
         testa_c = ctk.CTkFrame(self.cosa, fg_color="transparent")
         testa_c.pack(fill="x", padx=12, pady=(10, 4))
         ctk.CTkLabel(testa_c, text="COSA CERCARE", font=font(11, True), text_color=TXT).pack(side="left")
@@ -543,10 +546,10 @@ class PaginaFoto(ctk.CTkFrame):
         self.cosa_corpo.pack(fill="x", padx=12, pady=(0, 10))
         gruppi_ricerca = [
             ("Doppioni e copie", [("Doppioni_esatti", "Doppioni"), ("Foto_simili", "Foto simili"),
-                                  ("LivePhoto_video", "Video Live Photo")]),
+                                  ("LivePhoto_video", "Video Live Photo"), ("Miniature_cache", "Miniature e cestino")]),
             ("Foto venute male", [("Sfocate", "Sfocate"), ("Mosse", "Mosse"),
                                   ("Scure_o_vuote", "Scure o vuote"), ("Bassa_qualita", "Bassa qualità")]),
-            ("Provenienza e video", [("Ricevute", "Immagini ricevute"), ("Screenshot", "Screenshot"),
+            ("Provenienza e video", [("Ricevute", "Ricevute o salvate"), ("Screenshot", "Screenshot"),
                                      ("Registrazioni_schermo", "Registrazioni schermo"),
                                      ("Video_ricevuti", "Video ricevuti"), ("Video_brevi", "Video brevi")]),
             ("Soggetti (con IA)", [("Documenti_scontrini", "Documenti e scontrini"),
@@ -629,11 +632,11 @@ class PaginaFoto(ctk.CTkFrame):
         self.l_pag = ctk.CTkLabel(barra, text="", font=font(12), text_color=DIM)
         self.l_pag.pack(side="left", padx=6)
         bottone(barra, "›", lambda: self.vai_pagina(1), primario=False, width=36).pack(side="left")
-        self.b_ok = bottone(barra, "3.  Conferma: elimina e sistema", self.conferma, width=260, state="disabled")
+        self.b_ok = bottone(barra, "3.  Conferma", self.conferma, width=150, state="disabled")
         self.b_ok.pack(side="right", padx=12, pady=10)
-        bottone(barra, "Tieni tutti", lambda: self.tutti(False), primario=False, width=100).pack(side="right", padx=4)
-        bottone(barra, "Elimina tutti", lambda: self.tutti(True), primario=False, width=110).pack(side="right", padx=4)
-        bottone(barra, "↶ Annulla ultimo", self.annulla, primario=False, width=130).pack(side="right", padx=4)
+        bottone(barra, "Tieni tutti", lambda: self.tutti(False), primario=False, width=90).pack(side="right", padx=3)
+        bottone(barra, "Elimina tutti", lambda: self.tutti(True), primario=False, width=100).pack(side="right", padx=3)
+        bottone(barra, "↶ Annulla", self.annulla, primario=False, width=90).pack(side="right", padx=3)
         self._passo(1)
         self._messaggio("Scegli la cartella con le foto (ad esempio quelle copiate dal telefono) e quella finale,\n"
                         "poi premi «Analizza». Finché non confermi, nessun file viene toccato.")
@@ -684,7 +687,7 @@ class PaginaFoto(ctk.CTkFrame):
             nomi = [t for k, (_, t) in self.chip.items() if self.cerca_var[k].get()]
             self.l_cosa_mini.configure(text="Cerco: " + (", ".join(nomi) if nomi else "niente"))
             self.cosa.grid_remove()
-            self.cosa_mini.grid(row=3, column=0, columnspan=4, sticky="ew", padx=16, pady=(4, 14))
+            self.cosa_mini.grid(row=4, column=0, columnspan=4, sticky="ew", padx=16, pady=(4, 14))
         else:
             self.cosa_mini.grid_remove()
             self.cosa.grid()
@@ -819,8 +822,11 @@ class PaginaFoto(ctk.CTkFrame):
             "Sfocate": "Foto probabilmente fuori fuoco. Controllale: alcune (cielo, nebbia, effetto ritratto) possono essere giuste.",
             "Mosse": "Foto probabilmente mosse (mano o soggetto in movimento). Controllale prima di eliminarle.",
             "Scure_o_vuote": "Foto quasi nere, bruciate o di un solo colore: spesso scatti in tasca o per sbaglio.",
-            "Bassa_qualita": "Immagini molto piccole: miniature, immagini salvate da internet o vecchie foto a bassa risoluzione.",
-            "Ricevute": "Immagini arrivate da WhatsApp, Telegram, Instagram o scaricate (non scattate dalla fotocamera).",
+            "Bassa_qualita": "Foto della fotocamera a risoluzione molto bassa (sotto 0,3 megapixel): le più piccole per prime.",
+            "Ricevute": "Immagini senza i dati della fotocamera: arrivate da WhatsApp, Telegram, Instagram, salvate da "
+                        "internet, sticker e miniature.",
+            "Miniature_cache": "Anteprime della Galleria e foto già nel cestino del telefono, copiate per sbaglio: "
+                               "non sono foto vere, sono già segnate da eliminare.",
             "Registrazioni_schermo": "Registrazioni dello schermo del telefono.",
             "Video_ricevuti": "Video ricevuti su WhatsApp e simili: spesso inoltri e meme.",
             "Documenti_scontrini": "Secondo l'IA: fogli, appunti, scontrini, biglietti. Alcuni potrebbero servirti!",
@@ -869,9 +875,13 @@ class PaginaFoto(ctk.CTkFrame):
         else:
             sec = organizer.durata_video(x["path"])
             img.configure(text=f"🎬\n{sec:.1f} s" if sec else "🎬", font=font(18))
+            self.mini.carica(x["path"], 140, lambda ci, w=img, sec=sec: w.winfo_exists() and w.configure(
+                image=ci, text=f"▶ {sec:.0f}s" if sec else "▶", compound="center", text_color="#ffffff"))
         stato = ctk.CTkLabel(box, text="", font=font(11, True), height=18)
         stato.pack(pady=(0, 2))
-        info = organizer.gb(x["dim"]) + (f" · {x['pixel'] / 1e6:.0f} MP" if x.get("pixel") else "")
+        info = organizer.gb(x["dim"]) + (f" · {x['pixel'] / 1e6:.1f} MP" if x.get("pixel") else "")
+        if x.get("nota") and not migliore:
+            info = x["nota"]
         ctk.CTkLabel(box, text=("★ MIGLIORE · " if migliore else "") + info, font=font(10), text_color=DIM
                      ).pack(pady=(0, 4))
         self.widget_file.setdefault(x["path"], []).append((box, stato))
@@ -915,12 +925,24 @@ class PaginaFoto(ctk.CTkFrame):
 
     def mostra(self, x):
         self.attivo = x
-        self.a_img.configure(image=None, text="🎬  premi «Apri file»" if x["tipo"] == "video" else "…")
+        if x["tipo"] == "video":
+            sec = organizer.durata_video(x["path"])
+            self.a_img.configure(image=None, text=f"🎬\n\nVideo{f' di {sec:.1f} secondi' if sec else ''}\n\n"
+                                                  "premi «Apri file» per guardarlo")
+            self.mini.carica(x["path"], 288, lambda ci: self.attivo is x and self.a_img.configure(
+                image=ci, text="▶  premi «Apri file»", compound="bottom"))
+        else:
+            self.a_img.configure(image=None, text="…")
         if x["tipo"] == "foto":
             self.mini.carica(x["path"], 288, lambda ci: self.attivo is x and self.a_img.configure(image=ci, text=""))
         dettagli = [os.path.basename(x["path"]), f"{x['data']:%d/%m/%Y %H:%M}", organizer.gb(x["dim"])]
         if x.get("pixel"):
             dettagli.append(f"{x['pixel'] / 1e6:.1f} megapixel")
+        if x.get("nota"):
+            dettagli.append(f"Perché: {x['nota']}")
+        if x.get("anche"):
+            nomi = dict(self.SCHEDE)
+            dettagli.append("Anche in: " + ", ".join(nomi.get(m, m) for m in x["anche"]))
         self.a_info.configure(text="\n".join(dettagli))
         self._aggiorna_anteprima()
 
@@ -962,12 +984,31 @@ class PaginaFoto(ctk.CTkFrame):
                 logging.exception("completa")
                 self.app.stato(f"Errore: {exc}")
             finally:
-                self.after(0, lambda: self.b_ok.configure(text="3.  Conferma: elimina e sistema"))
+                self.after(0, lambda: self.b_ok.configure(text="3.  Conferma"))
         threading.Thread(target=lavora, daemon=True).start()
 
     def _fine(self, eliminati, fatti):
+        lascia = self.modo.get() == "Lascia dove sono"
+        if lascia:
+            # i file tenuti sono rimasti al loro posto: si può continuare a controllare le altre schede
+            # (es. dopo i doppioni, le foto scure o di bassa qualità) senza rifare l'analisi
+            self.ops = [x for x in self.ops if os.path.exists(x["path"])]
+            self.gr = organizer.gruppi(self.ops)
+            self.elimina = {}
+            self._passo(2)
+            self.b_ok.configure(state="normal" if self.ops else "disabled")
+            self.app.stato(f"Fatto: {eliminati} file nel Cestino. Puoi continuare con le altre schede "
+                           "(le foto restano tutte da tenere finché non le segni).")
+            self.disegna()
+            if not self.gr.get(self.scheda):
+                self._messaggio(f"✓  {eliminati} file nel Cestino (recuperabili dal Cestino di Windows).\n\n"
+                                "Scegli un'altra scheda qui sopra per continuare a controllare.")
+            return
         self.ops, self.gr, self.elimina = [], {}, {}
         self._totali()
+        self.schede_f.grid_remove()
+        self.legenda.grid_remove()
+        self._passo(1)
         svuota(self.area)
         box = card(self.area, corner_radius=16)
         box.grid(row=0, column=0, pady=60)
@@ -977,8 +1018,16 @@ class PaginaFoto(ctk.CTkFrame):
                      font=font(14), text_color=TXT).pack(padx=40)
         ctk.CTkLabel(box, text="I file eliminati restano nel Cestino di Windows finché non lo svuoti.",
                      font=font(12), text_color=DIM).pack(padx=40, pady=(6, 16))
-        bottone(box, "Apri la cartella finale", lambda: hasattr(os, "startfile") and os.startfile(self.dest.get()),
-                width=220).pack(pady=(0, 30))
+        riga = ctk.CTkFrame(box, fg_color="transparent")
+        riga.pack(pady=(0, 30))
+        bottone(riga, "Apri la cartella finale", lambda: hasattr(os, "startfile") and os.startfile(self.dest.get()),
+                primario=False, width=200).pack(side="left", padx=6)
+
+        def di_nuovo():
+            self.sorg.set(self.dest.get())
+            self.modo.set("Lascia dove sono")
+            self.analizza()
+        bottone(riga, "Analizza la cartella finale", di_nuovo, width=220).pack(side="left", padx=6)
 
     def annulla(self):
         if not self.dest.get():

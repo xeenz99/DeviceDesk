@@ -194,8 +194,10 @@ def analisi_immagine(path):
     try:
         with Image.open(path) as im:
             fotocamera = bool(im.getexif().get(271))  # 271 = marca della fotocamera
+            formato = (im.format or "").upper()
             im = ImageOps.exif_transpose(im)
             pixel = im.size[0] * im.size[1]
+            larghezza, altezza = im.size
             g = im.convert("L")
         g.thumbnail((512, 512))
         piccola = g.resize((9, 8), Image.LANCZOS)
@@ -216,7 +218,28 @@ def analisi_immagine(path):
         for c in range(8):
             bit = (bit << 1) | (px[r * 9 + c] > px[r * 9 + c + 1])
     return {"dhash": bit, "pixel": pixel, "luminosita": st.mean[0], "contrasto": st.stddev[0],
-            "nitidezza": nitidezza, "anisotropia": anisotropia, "fotocamera": fotocamera}
+            "nitidezza": nitidezza, "anisotropia": anisotropia, "fotocamera": fotocamera,
+            "larghezza": larghezza, "altezza": altezza, "formato": formato}
+
+
+LARGHEZZE_SCHERMO = {720, 750, 828, 1080, 1125, 1170, 1179, 1206, 1242, 1260, 1284, 1290, 1320, 1440}
+
+
+def sembra_screenshot(x):
+    """Screenshot senza «Screenshot» nel nome: PNG/WebP senza dati fotocamera, con le proporzioni di uno schermo
+    di telefono e una larghezza tipica dei telefoni."""
+    if x.get("fotocamera") or x.get("formato") not in ("PNG", "WEBP") or not x.get("larghezza"):
+        return False
+    w, h = sorted((x["larghezza"], x["altezza"]))
+    return w in LARGHEZZE_SCHERMO and 1.75 <= h / w <= 2.4
+
+
+def e_cache(path):
+    """Miniature della Galleria e file nel cestino del telefono, copiati insieme alle foto."""
+    p = path.lower().replace("\\", "/")
+    n = os.path.basename(p)
+    return "/.thumbnails/" in p or "/.trash" in p or n.startswith(".trashed-") or n.startswith("._") or \
+        n == "thumbs.db"
 
 
 APP_RICEVUTE = ("whatsapp", "telegram", "instagram", "messenger", "snapchat", "facebook", "tiktok",
@@ -268,7 +291,7 @@ def nome_libero(cartella, nome):
     return cand
 
 
-TUTTE = ("Doppioni_esatti", "Foto_simili", "Video_brevi", "LivePhoto_video", "Screenshot",
+TUTTE = ("Doppioni_esatti", "Foto_simili", "Miniature_cache", "Video_brevi", "LivePhoto_video", "Screenshot",
          "Sfocate", "Mosse", "Scure_o_vuote", "Bassa_qualita", "Ricevute", "Registrazioni_schermo", "Video_ricevuti")
 
 
@@ -288,12 +311,12 @@ def analizza(sorgente, destinazione, secondi_minimi=3, soglia_simili=5, log=prin
     escludi = set() if stessa else {os.path.normcase(os.path.abspath(os.path.join(destinazione, x)))
                                     for x in ("Foto", "Screenshot", CARTELLA_CONTROLLO)}
     for radice, cartelle, nomi in os.walk(sorgente):
-        cartelle[:] = [c for c in cartelle if os.path.normcase(os.path.abspath(os.path.join(radice, c))) not in escludi
-                       and not c.startswith(".")]
+        cartelle[:] = [c for c in cartelle if os.path.normcase(os.path.abspath(os.path.join(radice, c))) not in escludi]
         for n in nomi:
             t = tipo_file(n)
-            if t:
-                file.append((os.path.join(radice, n), t))
+            p = os.path.join(radice, n)
+            if t or (e_cache(p) and n.lower() != "thumbs.db"):
+                file.append((p, t or "foto"))
     log(f"Trovati {len(file)} file. Leggo date e dimensioni…")
 
     info = []
@@ -308,11 +331,17 @@ def analizza(sorgente, destinazione, secondi_minimi=3, soglia_simili=5, log=prin
             continue
         info.append({"path": p, "tipo": t, "dim": dim, "data": data_scatto(p, t), "motivo": ""})
 
+    # ---- miniature e cestino della Galleria: spazio sprecato, non sono foto vere
+    for x in info:
+        if e_cache(x["path"]):
+            x["motivo"] = "Miniature_cache" if "Miniature_cache" in cerca else "_ignora"
+
     # ---- doppioni esatti: stessa dimensione -> stesso hash
     log("Cerco i doppioni esatti…" if "Doppioni_esatti" in cerca else "Doppioni: esclusi dalla ricerca.")
     per_dim = {}
     for x in info if "Doppioni_esatti" in cerca else []:
-        per_dim.setdefault(x["dim"], []).append(x)
+        if not x["motivo"]:
+            per_dim.setdefault(x["dim"], []).append(x)
     for gruppo in per_dim.values():
         if len(gruppo) < 2:
             continue
@@ -401,22 +430,28 @@ def analizza(sorgente, destinazione, secondi_minimi=3, soglia_simili=5, log=prin
             continue
         if e_screenshot(x["path"]) or "contrasto" not in x:
             continue
-        prove = []
-        if x["luminosita"] < 25 or x["luminosita"] > 240 or x["contrasto"] < 10:
-            prove.append("Scure_o_vuote")
+        if sembra_screenshot(x):
+            x["screenshot_auto"] = True
+            continue
+        prove, mp = [], x["pixel"] / 1e6
+        scura = x["luminosita"] < 25 and x["contrasto"] < 40
+        bruciata = x["luminosita"] > 240 and x["contrasto"] < 25
+        if scura or bruciata or x["contrasto"] < 10:
+            prove.append(("Scure_o_vuote", "quasi nera" if scura else "bruciata" if bruciata else "di un solo colore"))
         elif x["anisotropia"] >= 2.0 and x["nitidezza"] < 12:
-            prove.append("Mosse")
+            prove.append(("Mosse", f"dettagli persi in una direzione ({x['anisotropia']:.1f}×)"))
         elif x["nitidezza"] < 4 and x["contrasto"] >= 15:
-            prove.append("Sfocate")
-        if x["pixel"] < 300_000:
-            prove.append("Bassa_qualita")
-        if not x["fotocamera"] and ricevuta(x["path"]):
-            prove.append("Ricevute")
-        for m in prove:
-            if m in cerca:
-                x["motivo"] = m
-                break
-
+            prove.append(("Sfocate", f"nitidezza {x['nitidezza']:.1f} (sotto 4)"))
+        senza_exif = not x["fotocamera"]
+        if senza_exif and (ricevuta(x["path"]) or x["pixel"] < 300_000 or x.get("formato") in ("GIF", "WEBP")):
+            # niente dati della fotocamera: immagine arrivata da un'app, salvata da internet, sticker, miniatura
+            prove.append(("Ricevute", "da app o internet" if ricevuta(x["path"]) else f"senza dati fotocamera, {mp:.2f} MP"))
+        elif x["pixel"] < 300_000:
+            prove.append(("Bassa_qualita", f"{x['larghezza']}×{x['altezza']} ({mp:.2f} MP)"))
+        scelte = [(m, nota) for m, nota in prove if m in cerca]
+        if scelte:
+            x["motivo"], x["nota"] = scelte[0]
+            x["anche"] = [m for m, _ in scelte[1:]]   # compare anche in queste schede
     # ---- destinazioni
     ops = []
     for x in info:
@@ -424,10 +459,12 @@ def analizza(sorgente, destinazione, secondi_minimi=3, soglia_simili=5, log=prin
         nome = os.path.basename(x["path"])
         if x["motivo"]:
             cartella = os.path.join(destinazione, CARTELLA_CONTROLLO, x["motivo"])
-        elif e_screenshot(x["path"]):
+        elif e_screenshot(x["path"]) or x.get("screenshot_auto"):
             cartella = os.path.join(destinazione, "Screenshot", str(d.year))
         else:
             cartella = os.path.join(destinazione, "Foto", str(d.year), MESI[d.month - 1])
+        if x["motivo"] == "_ignora":
+            continue
         x["dest_cartella"] = cartella
         x["cerca_screenshot"] = "Screenshot" in cerca
         x["dest_nome"] = nome
@@ -509,7 +546,9 @@ def annulla(destinazione, log=print):
 
 # =========================================================================== report
 def gb(n):
-    return f"{n / 1024**3:.2f} GB" if n >= 1024**3 else f"{n / 1024**2:.0f} MB"
+    if n >= 1024**3:
+        return f"{n / 1024**3:.2f} GB"
+    return f"{n / 1024**2:.1f} MB" if n >= 1024**2 else f"{max(1, round(n / 1024))} KB"
 
 
 def riepilogo(ops):
@@ -572,31 +611,40 @@ def gruppi(ops):
     un gruppo [migliore, altre…]; per gli altri è la lista dei singoli file.
     """
     per_path = {x["path"]: x for x in ops}
-    out = {k: [] for k in ("Doppioni_esatti", "Foto_simili", "Video_brevi", "LivePhoto_video", "Screenshot")
-           + INUTILI}
+    out = {k: [] for k in ("Doppioni_esatti", "Foto_simili", "Miniature_cache", "Video_brevi", "LivePhoto_video",
+                           "Screenshot") + INUTILI}
     tmp = {"Doppioni_esatti": {}, "Foto_simili": {}}
     for x in ops:
         m = x["motivo"]
         if m in tmp and x.get("originale") in per_path:
             tmp[m].setdefault(x["originale"], []).append(x)
-        elif m in ("Video_brevi", "LivePhoto_video") or m in INUTILI:
+        elif m in ("Video_brevi", "LivePhoto_video", "Miniature_cache") or m in INUTILI:
             out[m].append(x)
-        elif not m and e_screenshot(x["path"]) and x.get("cerca_screenshot", True):
+            for altro in x.get("anche", ()):
+                if altro in out:
+                    out[altro].append(x)
+        elif not m and (e_screenshot(x["path"]) or x.get("screenshot_auto")) and x.get("cerca_screenshot", True):
             out["Screenshot"].append(x)
     for m, d in tmp.items():
         for orig, altri in d.items():
             out[m].append([per_path[orig]] + sorted(altri, key=lambda a: a["path"]))
+    # prima i casi più evidenti: le più sfocate, le più scure, le più piccole, i video più corti
+    ordine = {"Sfocate": lambda x: x.get("nitidezza", 99), "Mosse": lambda x: x.get("nitidezza", 99),
+              "Scure_o_vuote": lambda x: x.get("contrasto", 99), "Bassa_qualita": lambda x: x.get("pixel", 0),
+              "Video_brevi": lambda x: x.get("durata") or 0, "Miniature_cache": lambda x: -x["dim"]}
+    for m, chiave in ordine.items():
+        out[m].sort(key=chiave)
     return out
 
 
 def decisioni_predefinite(ops):
     """True = elimina. Di default si eliminano doppioni, simili peggiori e video delle Live Photo."""
-    return {x["path"]: x["motivo"] in ("Doppioni_esatti", "Foto_simili", "LivePhoto_video") for x in ops}
+    return {x["path"]: x["motivo"] in ("Doppioni_esatti", "Foto_simili", "LivePhoto_video", "Miniature_cache") for x in ops}
 
 
 def cartella_finale(x, destinazione):
     d = x["data"]
-    if e_screenshot(x["path"]):
+    if e_screenshot(x["path"]) or x.get("screenshot_auto"):
         return os.path.join(destinazione, "Screenshot", str(d.year))
     return os.path.join(destinazione, "Foto", str(d.year), MESI[d.month - 1])
 

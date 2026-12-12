@@ -23,6 +23,9 @@ jobs:
         id: prove
         continue-on-error: true
         run: python prove/prove_windows.py risultati
+      - name: Schermo più grande
+        continue-on-error: true
+        run: python prove/schermo.py
       - name: Giro delle pagine con screenshot
         id: giro
         continue-on-error: true

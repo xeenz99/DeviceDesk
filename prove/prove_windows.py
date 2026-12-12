@@ -49,7 +49,7 @@ def _():
     from core import dischi
     d = dischi.leggi_dischi()
     assert d and d[0].get("nome"), d
-    return [(x["nome"], x.get("tipo"), x.get("salute"), dischi.valuta_disco(x)[0], x.get("lettere")) for x in d]
+    return [dict(x, valutazione=dischi.valuta_disco(x)) for x in d]
 
 
 @prova("dischi: mappa spazio")

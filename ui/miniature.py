@@ -12,6 +12,32 @@ except Exception:
     pass
 
 
+VIDEO = {".mp4", ".mov", ".m4v", ".3gp", ".avi", ".mkv", ".webm"}
+
+
+def fotogramma_video(path, secondo=1.0):
+    """Un fotogramma del video (con OpenCV), oppure None."""
+    try:
+        import os
+
+        import cv2
+        if os.path.splitext(path)[1].lower() not in VIDEO:
+            return None
+        cap = cv2.VideoCapture(path)
+        try:
+            fps = cap.get(cv2.CAP_PROP_FPS) or 30
+            n = cap.get(cv2.CAP_PROP_FRAME_COUNT) or 0
+            cap.set(cv2.CAP_PROP_POS_FRAMES, min(int(fps * secondo), max(0, int(n) - 1)))
+            ok, frame = cap.read()
+        finally:
+            cap.release()
+        if not ok:
+            return None
+        return Image.fromarray(frame[:, :, ::-1])
+    except Exception:
+        return None
+
+
 class Miniature:
     def __init__(self, root, massimo=600):
         self.root, self.cache, self.massimo = root, {}, massimo
@@ -25,11 +51,14 @@ class Miniature:
         def lavora():
             with self._sem:
                 try:
-                    with Image.open(path) as im:
-                        im = ImageOps.exif_transpose(im)
-                        im.thumbnail((lato * 2, lato * 2))
-                        im = im.convert("RGB")
-                        im = ImageOps.fit(im, (lato, lato)) if adatta else im
+                    im = fotogramma_video(path)
+                    if im is None:
+                        with Image.open(path) as aperta:
+                            im = ImageOps.exif_transpose(aperta)
+                            im.load()
+                    im.thumbnail((lato * 2, lato * 2))
+                    im = im.convert("RGB")
+                    im = ImageOps.fit(im, (lato, lato)) if adatta else im
                 except Exception:
                     return
 

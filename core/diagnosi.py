@@ -10,7 +10,9 @@ OK, ATTENZIONE, PROBLEMA = "ok", "attenzione", "problema"
 def gb(n):
     if n is None:
         return "–"
-    return f"{n / 1024**3:.1f} GB" if n >= 1024**3 else f"{n / 1024**2:.0f} MB"
+    if n >= 1024**3:
+        return f"{n / 1024**3:.1f} GB"
+    return f"{n / 1024**2:.0f} MB" if n >= 1024**2 else f"{max(1, round(n / 1024))} KB"
 
 
 def valuta(d):

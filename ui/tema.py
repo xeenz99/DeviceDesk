@@ -188,7 +188,8 @@ class Intestazione(ctk.CTkFrame):
         self.sotto = ctk.CTkLabel(tt, text=sottotitolo or "", font=font(13), text_color=DIM, anchor="w", justify="left")
         if sottotitolo:
             self.sotto.pack(anchor="w")
-        self.azioni = ctk.CTkFrame(self, fg_color="transparent")
+        # width/height=1: un CTkFrame vuoto altrimenti chiede 200x200 pixel e allarga l'intestazione
+        self.azioni = ctk.CTkFrame(self, fg_color="transparent", width=1, height=1)
         self.azioni.pack(side="right", anchor="e")
 
 
@@ -207,7 +208,7 @@ def riga_esito(master, colore_esito, titolo, testo="", destra=None, wrap=720):
     if testo:
         ctk.CTkLabel(t, text=testo, font=font(12), text_color=DIM, anchor="w", wraplength=wrap,
                      justify="left").pack(anchor="w")
-    dx = ctk.CTkFrame(f, fg_color="transparent")
+    dx = ctk.CTkFrame(f, fg_color="transparent", width=1, height=1)
     dx.pack(side="right", padx=12)
     return f, dx
 
