@@ -1,0 +1,207 @@
+[
+  {
+    "prova": "monitor: CPU, RAM, zone termiche",
+    "esito": "OK",
+    "dettaglio": {
+      "cpu": 3.1,
+      "ram": 18.8,
+      "pdh_ok": true,
+      "zone": {},
+      "nvidia": []
+    },
+    "secondi": 6.1
+  },
+  {
+    "prova": "dischi: salute SMART",
+    "esito": "OK",
+    "dettaglio": [
+      {
+        "nome": "Microsoft NVMe Direct Disk v2",
+        "tipo": "SSD",
+        "bus": "NVMe",
+        "salute": "Healthy",
+        "stato": "OK",
+        "dim": 236223201280,
+        "numero": "1",
+        "usura": 0,
+        "temp": 72,
+        "temp_max": 255,
+        "ore": null,
+        "err_lettura": null,
+        "err_scrittura": null,
+        "accensioni": null,
+        "lettere": "D",
+        "valutazione": [
+          "problema",
+          [
+            "Temperatura 72 °C: troppo alta, controlla il raffreddamento."
+          ]
+        ]
+      },
+      {
+        "nome": "Virtual_Disk NVME Premium",
+        "tipo": "SSD",
+        "bus": "NVMe",
+        "salute": "Healthy",
+        "stato": "OK",
+        "dim": 161061273600,
+        "numero": "0",
+        "usura": 0,
+        "temp": 50,
+        "temp_max": 255,
+        "ore": null,
+        "err_lettura": null,
+        "err_scrittura": null,
+        "accensioni": null,
+        "lettere": "C",
+        "valutazione": [
+          "ok",
+          [
+            "Nessun problema rilevato."
+          ]
+        ]
+      }
+    ],
+    "secondi": 6.7
+  },
+  {
+    "prova": "dischi: mappa spazio",
+    "esito": "OK",
+    "dettaglio": {
+      "totale": 861714,
+      "file": 143,
+      "prima": "core"
+    },
+    "secondi": 0.0
+  },
+  {
+    "prova": "driver: video, problemi, vecchi",
+    "esito": "OK",
+    "dettaglio": {
+      "video": [],
+      "driver": 0,
+      "problemi": [
+        [
+          "VMBUS\\{C376C1C3-D276-48D2-90A9-C04748072C60}\\{C4E5E7D1-D748-4AFC-979D-683167910A55}",
+          28
+        ]
+      ]
+    },
+    "secondi": 5.0
+  },
+  {
+    "prova": "avvio: elenco e interruttore",
+    "esito": "OK",
+    "dettaglio": {
+      "voci": 4
+    },
+    "secondi": 0.0
+  },
+  {
+    "prova": "sottofondo: avvio con Windows",
+    "esito": "OK",
+    "dettaglio": "\"C:\\hostedtoolcache\\windows\\Python\\3.12.10\\x64\\pythonw.exe\" \"D:\\a\\DeviceDesk\\DeviceDesk\\prove\\prove_windows.py\" --sfondo",
+    "secondi": 0.0
+  },
+  {
+    "prova": "sottofondo: icona vicino all'orologio",
+    "esito": "OK",
+    "dettaglio": {
+      "icona": true,
+      "notifica": true
+    },
+    "secondi": 1.0
+  },
+  {
+    "prova": "volti: modelli, rilevamento e raggruppamento",
+    "esito": "OK",
+    "dettaglio": {
+      "volti": {
+        "astronauta.jpg": 1,
+        "astronauta_specchio.jpg": 1,
+        "caffe.jpg": 0
+      },
+      "gruppi": 1
+    },
+    "secondi": 2.6
+  },
+  {
+    "prova": "converti: HEIC → JPG",
+    "esito": "OK",
+    "dettaglio": "IMG_0001.jpg",
+    "secondi": 0.0
+  },
+  {
+    "prova": "converti: FFmpeg, compressione video",
+    "esito": "OK",
+    "dettaglio": {
+      "prima": 301200,
+      "dopo": 70096,
+      "durata": 8.0
+    },
+    "secondi": 8.7
+  },
+  {
+    "prova": "strumenti: scrcpy disponibile",
+    "esito": "OK",
+    "dettaglio": {
+      "versione": "v5.1",
+      "exe": "C:\\Users\\runneradmin\\AppData\\Local\\DeviceDesk\\scrcpy\\scrcpy-win64-v5.1\\scrcpy.exe"
+    },
+    "secondi": 0.8
+  },
+  {
+    "prova": "foto: stessa cartella con Foto/anno/mese",
+    "esito": "OK",
+    "dettaglio": 1,
+    "secondi": 0.0
+  },
+  {
+    "prova": "riparazioni: scheda, report PDF con Edge",
+    "esito": "OK",
+    "dettaglio": {
+      "pdf": 40205,
+      "edge": "C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe"
+    },
+    "secondi": 3.7
+  },
+  {
+    "prova": "stress: processore e scheda video per 8 secondi, RAM",
+    "esito": "OK",
+    "dettaglio": {
+      "righe": [
+        [
+          "Durata",
+          "0.1 minuti"
+        ],
+        [
+          "Carico medio del processore",
+          "92%"
+        ],
+        [
+          "Scheda video",
+          "OpenCL non disponibile"
+        ],
+        [
+          "Memoria RAM provata",
+          "0.5 GB, 0 errori"
+        ]
+      ],
+      "carico_max": 93.9,
+      "gpu": {
+        "gpu": "OpenCL non disponibile"
+      }
+    },
+    "secondi": 8.6
+  },
+  {
+    "prova": "iFixit: ricerca guide",
+    "esito": "OK",
+    "dettaglio": [
+      "iPhone 12 Battery Replacement",
+      "iPhone 12 mini Battery Replacement",
+      "iPhone 12 Screen Replacement"
+    ],
+    "secondi": 0.2
+  }
+]
